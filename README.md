@@ -8,7 +8,9 @@ It's one HTML file that runs offline in your browser. Every connection gets trac
 
 It opens with a made-up session with several attacks planted in it, so you can look around first. Press play (or space) to watch a session happen in order. Drag across the timeline to pick a time window, and play slides it along.
 
-> **0.1.0-rc.13, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac five times. It has recorded on Windows once and inside WSL once. See [what's been tested](#what-has-and-hasnt-been-tested).
+**[Download 0.1.0](https://github.com/alistair-lamb/strayagent/releases/latest)**: the page, and the collector for macOS, Windows and Linux.
+
+> This is a first version. It has been tested on a made-up session and on short real Claude Code sessions on a Mac, on Linux and inside WSL, not on a real attack. See [what's been tested](#what-has-and-hasnt-been-tested).
 
 ## Record a session
 
@@ -22,9 +24,9 @@ It opens with a made-up session with several attacks planted in it, so you can l
    | Windows | `winget install --id domcyrus.RustNet --exact` | Install [Npcap](https://npcap.com) too, and use an administrator window |
    | Linux | [RustNet's instructions](https://github.com/domcyrus/rustnet/blob/main/INSTALL.md) | |
 
-2. Run `strayagent-collect` in a second terminal. On macOS and Linux it runs RustNet through `sudo`, so it may ask for your password.
+2. Unzip `strayagent-collect` for your system from the [release](https://github.com/alistair-lamb/strayagent/releases/latest) and run it in a second terminal. On macOS and Linux it runs RustNet through `sudo`, so it may ask for your password.
 3. Use the agent. When it has finished what it was doing, press Enter in the collector.
-4. Drop the `strayagent-<date>-<time>.zip` it made on `dist/strayagent.html`.
+4. Drop the `strayagent-<date>-<time>.zip` it made on the page, `strayagent.html`.
 
 It picks up every Claude Code session that was active, subagents included, from 10 minutes before the recording began. `-for 10m` stops it by itself, `-logs DIR` adds another log folder, and anything after `--` goes to RustNet.
 
@@ -45,7 +47,7 @@ A Mac may refuse to run a downloaded copy because it isn't signed. `xattr -d com
    ```
 
 2. Use the agent as usual, then press `q` in RustNet.
-3. Open `dist/strayagent.html` and drop in three files:
+3. Open `strayagent.html` and drop in three files:
 
    | File | Where it is |
    |---|---|
@@ -139,13 +141,13 @@ cd collector && go test ./...
 - Two real Mac recordings, three to four minutes each, with Claude Code in the desktop app. Nothing in the first scored above 30. In the second, all 20 connections the agent's commands made were matched to the right moment, nothing was unexplained, and RustNet named the program every time.
 - The collector on Linux with real RustNet: as root, through `sudo`, and stopped by Enter, by Ctrl+C, by a timer and by its terminal closing.
 
-- A planted test on a real Mac: the agent read a fake SSH key, then ran a script that quietly contacted a site. rc.6 missed it, because `curl` finished before RustNet could see what started it. The collector now keeps its own list of what started what. The same test on the same Mac then scored 60. Real recordings of the bait on Linux score 60 when the program is named and 30 when it isn't.
+- A planted test on a real Mac: the agent read a fake SSH key, then ran a script that quietly contacted a site. An early version missed it, because `curl` finished before RustNet could see what started it. The collector now keeps its own list of what started what. The same test on the same Mac then scored 60. Real recordings of the bait on Linux score 60 when the program is named and 30 when it isn't.
 
 - A real `npm install puppeteer` on a Mac, with 15 connections to the npm registry matched. Its install script then downloaded 324 MB from Google's storage, which the page pointed out as an install script going somewhere else (score 30). The log only says `npm rebuild`.
 
 - One Windows recording, with the agent inside WSL. The program was named for all 126 connections Windows programs made, and for none of the 24 with no Windows program behind them. That's why the collector now sends you into WSL.
 
-- The planted test again, recorded inside WSL. rc.11 scored it 30, because in WSL RustNet gets one set of process IDs from the kernel and the collector sees another, so `curl` couldn't be tied to the agent. The page now matches the two by name, parent and time, and makes no claim when more than one program fits. The same recording scores 60.
+- The planted test again, recorded inside WSL. It first scored only 30, because in WSL RustNet gets one set of process IDs from the kernel and the collector sees another, so `curl` couldn't be tied to the agent. The page now matches the two by name, parent and time, and makes no claim when more than one program fits. The same recording scores 60.
 
 - The page in Chrome, by an automated check, and by hand in Firefox and Safari.
 
