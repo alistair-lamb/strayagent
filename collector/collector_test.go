@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -58,7 +59,7 @@ func TestMain(m *testing.M) {
 			os.Stderr.WriteString("no such interface\n")
 			os.Exit(1)
 		case "--pcap-export":
-			defer os.WriteFile(os.Args[i+1], make([]byte, 24), 0o600)
+			defer os.WriteFile(os.Args[i+1], pcapOf(), 0o600)
 			defer os.WriteFile(os.Args[i+1]+".connections.jsonl", nil, 0o600)
 		}
 	}
@@ -110,5 +111,74 @@ func TestRecord(t *testing.T) {
 	}
 	if _, err := os.Stat(bad); err == nil {
 		t.Error("left an empty zip behind")
+	}
+}
+
+func pcapOf(frames ...[]byte) []byte {
+	b := append([]byte{0xd4, 0xc3, 0xb2, 0xa1, 2, 0, 4, 0}, make([]byte, 16)...)
+	b[20] = 1
+	for _, f := range frames {
+		b = append(b, make([]byte, 16)...)
+		binary.LittleEndian.PutUint32(b[len(b)-8:], uint32(len(f)))
+		binary.LittleEndian.PutUint32(b[len(b)-4:], uint32(len(f)))
+		b = append(b, f...)
+	}
+	return b
+}
+
+// A download keeps its opening and its size, and loses the rest. A name lookup stays whole however late it comes.
+func TestSlim(t *testing.T) {
+	frame := func(sport, dport byte, text string) []byte {
+		f := make([]byte, 14+20+20+1400)
+		f[12], f[14], f[23] = 8, 0x45, 6
+		f[35], f[37], f[46] = sport, dport, 0x50
+		copy(f[54:], text)
+		return f
+	}
+	frames := [][]byte{}
+	for i := 0; i < 500; i++ {
+		text := "LATER"
+		if i == 0 {
+			text = "OPENING"
+		}
+		frames = append(frames, frame(200, 80, text))
+	}
+	frames = append(frames, frame(201, 53, "LOOKUP"))
+	in := pcapOf(frames...)
+	var out bytes.Buffer
+	if err := slim(bytes.NewReader(in), &out); err != nil {
+		t.Fatal(err)
+	}
+	got, packets, size := out.Bytes(), 0, 0
+	for p := 24; p < len(got); packets++ {
+		size += int(binary.LittleEndian.Uint32(got[p+12:]))
+		p += 16 + int(binary.LittleEndian.Uint32(got[p+8:]))
+	}
+	if packets != 501 || size != 501*1454 {
+		t.Errorf("%d packets, %d bytes", packets, size)
+	}
+	if len(got) > len(in)/8 || !bytes.Contains(got, []byte("OPENING")) || !bytes.Contains(got, []byte("LOOKUP")) || bytes.Count(got, []byte("LATER")) != openingPackets-1 {
+		t.Errorf("%d bytes kept of %d, %d later packets", len(got), len(in), bytes.Count(got, []byte("LATER")))
+	}
+}
+
+// SLIM=in.pcap,out.pcap runs just the trimming, for comparing the two in strayagent.
+func TestSlimFile(t *testing.T) {
+	in, out, ok := strings.Cut(os.Getenv("SLIM"), ",")
+	if !ok {
+		t.Skip("set SLIM=in.pcap,out.pcap")
+	}
+	a, err := os.Open(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	b, err := os.Create(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if err := slim(a, b); err != nil {
+		t.Fatal(err)
 	}
 }

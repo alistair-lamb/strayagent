@@ -32,6 +32,9 @@ var version = "dev" // set by tools/build_collector.py
 // Logged this long before the recording still counts: a key read shortly before is what makes a connection suspicious.
 const lookBack = 10 * time.Minute
 
+// RustNet writes every packet whole while it records, and that is only cut down at the end. Stop before it fills the disk.
+const mostRaw = 10 << 30
+
 type dirs []string
 
 func (d *dirs) String() string     { return strings.Join(*d, ", ") }
@@ -122,13 +125,22 @@ func run(length time.Duration, out string, logs dirs, extra []string) error {
 			close(enter)
 		}
 	}()
-	early := false
-	select {
-	case <-stop:
-	case <-enter:
-	case <-timer:
-	case <-rec.done:
-		early = true
+	early, full := false, false
+	check := time.NewTicker(5 * time.Second)
+	defer check.Stop()
+	for going := true; going; {
+		going = false
+		select {
+		case <-stop:
+		case <-enter:
+		case <-timer:
+		case <-rec.done:
+			early = true
+		case <-check.C:
+			st, err := os.Stat(capture)
+			full = err == nil && st.Size() > mostRaw
+			going = !full
+		}
 	}
 	ended := time.Now()
 	fmt.Println("\nStopping...")
@@ -144,7 +156,11 @@ func run(length time.Duration, out string, logs dirs, extra []string) error {
 
 	w := zip.NewWriter(zf)
 	for _, name := range []string{"capture.pcap", "capture.pcap.connections.jsonl"} {
-		if err := addFile(w, filepath.Join(tmp, name), name); err != nil {
+		copyIn := io.Copy
+		if name == "capture.pcap" {
+			copyIn = func(dst io.Writer, src io.Reader) (int64, error) { return 0, slim(src, dst) }
+		}
+		if err := addFile(w, filepath.Join(tmp, name), name, copyIn); err != nil {
 			return fmt.Errorf("%w\nThe recording is still in %s", err, tmp)
 		}
 	}
@@ -168,10 +184,17 @@ func run(length time.Duration, out string, logs dirs, extra []string) error {
 	if early {
 		fmt.Printf("RustNet stopped by itself after %s, so the recording ends there.%s\n", ended.Sub(began).Round(time.Second), rec.why())
 	}
+	if full {
+		fmt.Println("Stopped because this machine moved 10 GB of traffic. Everything up to then is saved.")
+	}
 	for _, p := range problems {
 		fmt.Println("Couldn't read a log:", p)
 	}
-	fmt.Printf("%s: %s, %d tool calls from %d agent sessions.\n", out, ended.Sub(began).Round(time.Second), calls, sessions)
+	size := int64(0)
+	if st, err := os.Stat(out); err == nil {
+		size = st.Size()
+	}
+	fmt.Printf("%s: %.2f MB, %s, %d tool calls from %d agent sessions.\n", out, float64(size)/1e6, ended.Sub(began).Round(time.Second), calls, sessions)
 	if calls == 0 {
 		fmt.Println("No Claude Code tool calls were logged in that time. If its logs are somewhere else (inside WSL, or another account), say where with -logs.")
 	}
@@ -179,7 +202,7 @@ func run(length time.Duration, out string, logs dirs, extra []string) error {
 	return nil
 }
 
-func addFile(w *zip.Writer, path, name string) error {
+func addFile(w *zip.Writer, path, name string, copyIn func(io.Writer, io.Reader) (int64, error)) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -189,7 +212,7 @@ func addFile(w *zip.Writer, path, name string) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(z, f)
+	_, err = copyIn(z, f)
 	return err
 }
 

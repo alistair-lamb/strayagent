@@ -107,3 +107,15 @@ test('the demo: every planted step is found, and nothing ordinary scores', async
   const out = JSON.stringify(report(a, r));
   for (const s of ['id_ed25519', '@.env', 'nightly', 'data-binary']) assert.ok(!out.includes(s), 'the export leaves out ' + s);
 });
+test('connections open before recording began', () => {
+  const old = (s, proc, more) => conn(11, null, proc, { s, start: false, syn: false, synack: false, ...more });
+  assert.equal(one(old('160.79.104.10', CL), []).how, 'provider', 'the agent\'s own provider, by its published address');
+  assert.equal(one(old('2607:6bc0::10', CL), []).how, 'provider');
+  assert.equal(one(old('160.79.104.10', kid('python3')), []).label, 'unexplained', 'but not from something the agent started');
+  assert.equal(one(old('160.80.104.10', CL), []).how, 'before');
+  assert.equal(one(old('203.0.113.7', kid('node')), []).label, 'unattributed');
+  assert.equal(one(old('169.254.169.254', kid('node'), { sp: 80 }), []).label, 'unexplained');
+  assert.equal(one(conn(11, null, kid('node')), []).label, 'unexplained', 'one that began in the capture gets no such excuse');
+  const a = conn(11, null, kid('node'), { s: '203.0.113.7', cp: 4000 }), b = old('203.0.113.7', kid('node'), { cp: 4000, first: 500, last: 501 });
+  assert.ok(run([a, b], []).conns.every((c) => c.label === 'unexplained'), 'nor does the same connection after a long quiet spell');
+});
