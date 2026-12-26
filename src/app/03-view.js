@@ -5,12 +5,15 @@
     S.sel = null;
     render();
   }
+  // While play slides a time window along, the map shows the whole session and lights up what is inside it.
+  const cutTo = () => (P.slide ? null : S.win);
   function compute() {
-    const w = S.win;
-    const base = D.a.conns.filter((c) => (!w || (c.t0 <= w[1] && c.t1 >= w[0])) && (!S.test || S.test(c)));
+    const w = cutTo();
+    const kept = D.a.conns.filter((c) => !S.test || S.test(c)), base = kept.filter((c) => !w || (c.t0 <= w[1] && c.t1 >= w[0]));
     const counts = d3.rollup(base, (v) => v.length, (c) => c.label);
     const conns = base.filter((c) => S.show.has(c.label) || c.score >= MEDIUM);
     V = { conns, counts, groups: grouped(conns).sort((a, b) => b.score - a.score || a.t0 - b.t0) };
+    V.line = kept.filter((c) => S.show.has(c.label) || c.score >= MEDIUM);   // the timeline keeps what is outside the window
     V.byKey = new Map(V.groups.map((g) => [g.key, g]));
     // by size, whoever made them: a label that is switched off still counts
     V.big = grouped(base).sort((a, b) => b.up + b.down - a.up - a.down);
@@ -50,4 +53,8 @@
     }
     $('#sub').innerHTML = h;
   }
-  function select(sel) { if (P.on) pausePlay(); else if (P.t !== null && sel) stopPlay(true); S.sel = sel; drawPanel(); markSelection(); drawTimeline(true); $('#detail').scrollTop = 0; }
+  function select(sel) {
+    if (P.slide) { stopPlay(true); if (sel && sel.groups && sel.groups.length && !sel.groups.some((k) => V.byKey.has(k))) { S.win = null; render(); } }
+    if (P.on) pausePlay(); else if (P.t !== null && sel) stopPlay(true);
+    S.sel = sel; drawPanel(); markSelection(); drawTimeline(true); $('#detail').scrollTop = 0;
+  }

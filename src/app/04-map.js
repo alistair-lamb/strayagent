@@ -76,7 +76,7 @@
     map.selectAll('*').remove();
     nodesByKey = new Map(g.nodes.map((n) => [n.k, n]));
     if (!g.nodes.length) {
-      map.attr('width', W).attr('height', 200).append('text').attr('class', 'col').attr('x', W / 2).attr('y', 100).attr('text-anchor', 'middle').text(S.test || S.win ? 'No connections match this filter' : 'Nothing is switched on. Use the buttons above.');
+      map.attr('width', W).attr('height', 200).append('text').attr('class', 'col').attr('x', W / 2).attr('y', 100).attr('text-anchor', 'middle').text(S.test || cutTo() ? 'No connections match this filter' : 'Nothing is switched on. Use the buttons above.');
       return;
     }
     const H = Math.max(layout(g, W), box.clientHeight - 6);

@@ -6,9 +6,9 @@ It's one HTML file that runs offline in your browser. Every connection gets trac
 
 ![The demo session playing back: an agent reads an SSH key, then a package's install script contacts a new host, and strayagent shows why that scores 75](docs/demo.gif)
 
-It opens with a made-up session with several attacks planted in it, so you can look around first. Press play (or space) to watch a session happen in order.
+It opens with a made-up session with several attacks planted in it, so you can look around first. Press play (or space) to watch a session happen in order. Drag across the timeline to pick a time window, and play slides it along.
 
-> **0.1.0-rc.12, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac five times. It has recorded on Windows once and inside WSL once. See [what's been tested](#what-has-and-hasnt-been-tested).
+> **0.1.0-rc.13, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac five times. It has recorded on Windows once and inside WSL once. See [what's been tested](#what-has-and-hasnt-been-tested).
 
 ## Record a session
 
@@ -147,12 +147,13 @@ cd collector && go test ./...
 
 - The planted test again, recorded inside WSL. rc.11 scored it 30, because in WSL RustNet gets one set of process IDs from the kernel and the collector sees another, so `curl` couldn't be tied to the agent. The page now matches the two by name, parent and time, and makes no claim when more than one program fits. The same recording scores 60.
 
+- The page in Chrome, by an automated check, and by hand in Firefox and Safari.
+
 **Not tested**
 - Claude Code running directly on Windows
 - RustNet with eBPF on Linux outside WSL
 - Real numbat output (only records written to match its schema)
 - Long sessions, or a real attack
-- Firefox and Safari
 
 ## Similar tools
 

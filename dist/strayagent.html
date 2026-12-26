@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>strayagent</title>
-<meta name="version" content="0.1.0-rc.12">
+<meta name="version" content="0.1.0-rc.13">
 <style>
 :root{color-scheme:light dark;
   --bg:light-dark(#f4f5f7,#0e1014);--panel:light-dark(#ffffff,#15181e);--raise:light-dark(#eef0f3,#1c2027);
@@ -127,7 +127,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
 #play:hover{border-color:var(--accent)}#play svg{width:16px;height:16px;fill:currentColor}
 #tl .head{stroke:var(--ink);stroke-width:1.5}#tl .ahead{fill:var(--panel);fill-opacity:.72}
 #map.playing .nd,#map.playing .lk{transition:opacity .25s,stroke-opacity .25s}
-#map.playing .nd.later{opacity:.12}#map.playing .lk.later{stroke-opacity:.03}
+#map.playing .nd.later{opacity:.12}#map.playing .lk.later,#map.playing .lk.dash.later{stroke-opacity:.03}
 #map.playing .nd.now rect{stroke:var(--c);stroke-width:2.5}#map.playing .lk.now{stroke-opacity:1}
 #tz{justify-self:start;height:22px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:var(--raise);color:var(--muted);font-size:11px;font-weight:600}
 #tl{display:block;width:100%;height:100%}
@@ -2709,7 +2709,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   const colour = (x) => (flagged(x) ? 'var(--warn)' : LABELS[x.label][1]);
 
   let D = null, V = null, FILES = [];
-  const P = { on: false, t: null, a: 0, b: 0, span: 1, last: 0, raf: 0 };   // playing the session back
+  const P = { on: false, slide: false, t: null, a: 0, b: 0, span: 1, last: 0, raf: 0 };   // playing the session back
   const S = { tz: recall('tz') === 'local' ? 'local' : 'utc', show: new Set(['unexplained', 'matched', 'expected', 'app', 'unattributed']), query: '', test: null, win: null, sel: null, width: 'up', reveal: false, more: false };
 
   function toast(msg, ms) {
@@ -2828,12 +2828,15 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     S.sel = null;
     render();
   }
+  // While play slides a time window along, the map shows the whole session and lights up what is inside it.
+  const cutTo = () => (P.slide ? null : S.win);
   function compute() {
-    const w = S.win;
-    const base = D.a.conns.filter((c) => (!w || (c.t0 <= w[1] && c.t1 >= w[0])) && (!S.test || S.test(c)));
+    const w = cutTo();
+    const kept = D.a.conns.filter((c) => !S.test || S.test(c)), base = kept.filter((c) => !w || (c.t0 <= w[1] && c.t1 >= w[0]));
     const counts = d3.rollup(base, (v) => v.length, (c) => c.label);
     const conns = base.filter((c) => S.show.has(c.label) || c.score >= MEDIUM);
     V = { conns, counts, groups: grouped(conns).sort((a, b) => b.score - a.score || a.t0 - b.t0) };
+    V.line = kept.filter((c) => S.show.has(c.label) || c.score >= MEDIUM);   // the timeline keeps what is outside the window
     V.byKey = new Map(V.groups.map((g) => [g.key, g]));
     // by size, whoever made them: a label that is switched off still counts
     V.big = grouped(base).sort((a, b) => b.up + b.down - a.up - a.down);
@@ -2873,7 +2876,11 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     }
     $('#sub').innerHTML = h;
   }
-  function select(sel) { if (P.on) pausePlay(); else if (P.t !== null && sel) stopPlay(true); S.sel = sel; drawPanel(); markSelection(); drawTimeline(true); $('#detail').scrollTop = 0; }
+  function select(sel) {
+    if (P.slide) { stopPlay(true); if (sel && sel.groups && sel.groups.length && !sel.groups.some((k) => V.byKey.has(k))) { S.win = null; render(); } }
+    if (P.on) pausePlay(); else if (P.t !== null && sel) stopPlay(true);
+    S.sel = sel; drawPanel(); markSelection(); drawTimeline(true); $('#detail').scrollTop = 0;
+  }
 
   /* The map: what the agent logged -> the program that connected -> where it went. The left column comes from the agent's
    * own log, the other two from the capture, so a line that starts at "Nothing in the log" is the thing to look at. */
@@ -2953,7 +2960,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     map.selectAll('*').remove();
     nodesByKey = new Map(g.nodes.map((n) => [n.k, n]));
     if (!g.nodes.length) {
-      map.attr('width', W).attr('height', 200).append('text').attr('class', 'col').attr('x', W / 2).attr('y', 100).attr('text-anchor', 'middle').text(S.test || S.win ? 'No connections match this filter' : 'Nothing is switched on. Use the buttons above.');
+      map.attr('width', W).attr('height', 200).append('text').attr('class', 'col').attr('x', W / 2).attr('y', 100).attr('text-anchor', 'middle').text(S.test || cutTo() ? 'No connections match this filter' : 'Nothing is switched on. Use the buttons above.');
       return;
     }
     const H = Math.max(layout(g, W), box.clientHeight - 6);
@@ -3021,11 +3028,11 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     else el.innerHTML = '<button class="lnk back" data-act="overview">← Overview</button>' + (s.gone ? goneHTML() : s.call !== undefined ? callHTML(D.log.calls[s.call]) : s.groups.length === 1 && V.byKey.get(s.groups[0]) ? groupHTML(V.byKey.get(s.groups[0]), s.conn) : manyHTML(s));
   }
   function overviewHTML() {
-    const s = D.a.summary, mine = s.conns - s.other - s.app, hot = V.groups.filter((g) => g.score > 0), n = notes();
-    let h = '<h2>' + (hot.some((g) => g.score >= HIGH) ? 'Something here needs a look' : hot.length ? 'A few things to check' : 'Nothing stands out') + '</h2><p class="s2">' + (S.win || S.test ? 'In the part you\'re looking at' : 'The whole session') + '</p>';
-    h += '<div class="stats"><div><b>' + num(s.matched + s.expected) + ' of ' + num(mine) + '</b>accounted for</div><div><b>' + num(s.unexplained) + '</b>unexplained</div><button data-act="big" title="See what moved the most"><b>' + bytes(d3.sum(V.big, (g) => g.up + g.down)) + '</b>moved by everything on this machine <span class="lnk">Biggest first</span></button></div>';
+    const s = D.a.summary, n1 = (k) => V.counts.get(k) || 0, mine = n1('matched') + n1('expected') + n1('unexplained') + n1('unattributed'), hot = V.groups.filter((g) => g.score > 0), n = notes();
+    let h = '<h2>' + (hot.some((g) => g.score >= HIGH) ? 'Something here needs a look' : hot.length ? 'A few things to check' : 'Nothing stands out') + '</h2><p class="s2">' + (cutTo() || S.test ? 'In the part you\'re looking at' : 'The whole session') + '</p>';
+    h += '<div class="stats"><div><b>' + num(n1('matched') + n1('expected')) + ' of ' + num(mine) + '</b>accounted for</div><div><b>' + num(n1('unexplained')) + '</b>unexplained</div><button data-act="big" title="See what moved the most"><b>' + bytes(d3.sum(V.big, (g) => g.up + g.down)) + '</b>moved by everything on this machine <span class="lnk">Biggest first</span></button></div>';
     if (hot.length) h += '<h3>Worth a look</h3>' + hot.slice(0, 40).map(groupRow).join('');
-    const sec = D.a.secrets.filter((x) => x.t > D.t0 - 600 && x.t < D.t1 && (!S.win || (x.t >= S.win[0] && x.t <= S.win[1])));
+    const sec = D.a.secrets.filter((x) => x.t > D.t0 - 600 && x.t < D.t1 && (!cutTo() || (x.t >= S.win[0] && x.t <= S.win[1])));
     if (sec.length) h += '<h3>Credentials the agent opened</h3>' + Array.from(new Set(sec.map((x) => x.call))).slice(0, 12).map((c) => callRow(c, esc(c.secrets[0].what))).join('');
     const rest = V.groups.filter((g) => !g.score && g.label !== 'other');
     if (rest.length) h += '<h3>Everything else</h3>' + rest.slice(0, 60).map(groupRow).join('') + (rest.length > 60 ? '<p class="s2">and ' + num(rest.length - 60) + ' more. Filter to narrow it down.</p>' : '');
@@ -3035,7 +3042,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   // every program on the machine, not only the agent, largest first
   function bigHTML() {
     const all = d3.sum(V.big, (g) => g.up + g.down) || 1, list = V.big.slice(0, 50);
-    return '<h2>Biggest first</h2><p class="s2">Everything this machine sent and received' + (S.win || S.test ? ' in the part you\'re looking at' : '') + ', whichever program did it. ' + bytes(all) + ' in all.</p><div class="big">' +
+    return '<h2>Biggest first</h2><p class="s2">Everything this machine sent and received' + (cutTo() || S.test ? ' in the part you\'re looking at' : '') + ', whichever program did it. ' + bytes(all) + ' in all.</p><div class="big">' +
       list.map((g) => { const n = g.up + g.down, pc = n / all * 100; return row('data-big="' + esc(g.key) + '"', colour(g), esc(g.host), esc(g.program || 'Program unknown') + ' · ' + LABELS[g.label][0] + ' · ' + plural(g.conns.length, 'connection') + '<br>↑ ' + bytes(g.up) + ' ↓ ' + bytes(g.down), bytes(n), '<span class="bar" style="width:' + Math.max(1, pc).toFixed(1) + '%"></span>'); }).join('') +
       '</div>' + (V.big.length > list.length ? '<p class="s2">and ' + num(V.big.length - list.length) + ' smaller. Filter with <code>received&gt;10M</code> or <code>sent&gt;10M</code>.</p>' : '');
   }
@@ -3086,7 +3093,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   /* The timeline: tool calls on top, connections below, on one clock. Drag for a time window, click a mark to open it. */
   const tl = { svg: d3.select('#tl'), l: 78, r: 16 };
   tl.g = tl.svg.append('g');
-  tl.brush = d3.brushX().on('end', brushed);
+  tl.brush = d3.brushX().on('start', (e) => { if (e.sourceEvent && P.slide) pausePlay(); }).on('end', brushed);
   tl.bg = tl.svg.append('g').attr('class', 'brush');
 
   function drawTimeline(marksOnly) {
@@ -3111,11 +3118,11 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       g.append('rect').attr('x', x0).attr('y', y).attr('width', x1 - x0).attr('height', laneH - 2).attr('rx', 2).attr('class', used ? null : 'off').style('fill', c.secrets.length ? 'var(--warn)' : c.kind === 'file' || c.kind === 'hosted' || c.kind === 'agent' ? 'var(--quiet)' : 'var(--ok)');
       tl.marks.push({ x0, x1, y0: y - 1, y1: y + laneH, call: c.i, tip: '<b>' + esc(c.label) + '</b> ' + clock(c.t0) + (c.secrets.length ? '<br>opens ' + esc(c.secrets[0].what) : '') });
     }
-    const h = d3.scaleLog().domain([200, Math.max(1e5, d3.max(V.conns, (c) => c.up + c.down) || 1)]).range([6, base - mid - 5]).clamp(true);
-    for (const c of V.conns.slice().sort((a, b) => flagged(a) - flagged(b) || a.score - b.score)) {
+    const h = d3.scaleLog().domain([200, Math.max(1e5, d3.max(V.line, (c) => c.up + c.down) || 1)]).range([6, base - mid - 5]).clamp(true);
+    for (const c of V.line.slice().sort((a, b) => flagged(a) - flagged(b) || a.score - b.score)) {
       const x0 = X(c.t0), w = Math.max(3, Math.min(W - tl.r, X(c.t1)) - x0), hh = h(Math.max(200, c.up + c.down));
       // a tick where it opened, as tall as it was big, and a thin tail for as long as it stayed open
-      const cls = lit && !lit.has(c.g.key) ? 'off' : null, op = flagged(c) ? 1 : .65;
+      const cls = (lit && !lit.has(c.g.key)) || (S.win && !P.slide && !(c.t0 <= S.win[1] && c.t1 >= S.win[0])) ? 'off' : null, op = flagged(c) ? 1 : .65;
       if (w > 4) g.append('rect').attr('x', x0).attr('y', mid + 2).attr('width', w).attr('height', 3).attr('class', cls).style('fill', colour(c)).style('fill-opacity', op * .7);
       g.append('rect').attr('x', x0).attr('y', mid + 2).attr('width', 3).attr('height', hh).attr('rx', 1.5).attr('class', cls).style('fill', colour(c)).style('fill-opacity', op);
       tl.marks.push({ x0, x1: x0 + 3, y0: mid, y1: mid + hh + 4, conn: c, tip: '<b>' + esc(c.host) + '</b> ' + clock(c.t0) + '<br>' + LABELS[c.label][0] + ' · ' + esc((c.proc && c.proc.name) || 'program unknown') });
@@ -3126,8 +3133,9 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       tl.bg.on('mousemove', (e) => { const m = hitMark(e); tip(m && !e.buttons ? m.tip : null, e); }).on('mouseleave', () => tip());
     }
     if (P.t !== null) { drawHead(); return; }
-    $('#winlbl').innerHTML = S.win ? '<b>' + clock(S.win[0]) + '</b> to<br><b>' + clock(S.win[1]) + '</b>' : 'Whole session';
+    windowLabel();
   }
+  function windowLabel() { $('#winlbl').innerHTML = S.win ? '<b>' + clock(S.win[0]) + '</b> to<br><b>' + clock(S.win[1]) + '</b>' : 'Whole session'; }
   function hitMark(e) {
     const [px, py] = d3.pointer(e, $('#tl'));
     let best = null, d = 6;
@@ -3136,13 +3144,14 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   }
   function brushed(e) {
     if (tl.quiet || !D || !D.a) return;
+    const slid = P.slide, back = () => (slid ? render() : drawTimeline());   // the click keeps the window that was there
     stopPlay();
     const s = e.selection;
     if (!s || s[1] - s[0] < 4) {
       const m = e.sourceEvent && hitMark(e.sourceEvent);
-      if (m && m.call !== undefined) { drawTimeline(); select({ call: m.call }); return; }
-      if (m && m.conn) { drawTimeline(); select({ groups: [m.conn.g.key], conn: m.conn.id }); return; }
-      if (m) return;
+      if (m && m.call !== undefined) { back(); select({ call: m.call }); return; }
+      if (m && m.conn) { if (S.win && !(m.conn.t0 <= S.win[1] && m.conn.t1 >= S.win[0])) { S.win = null; render(); } else back(); select({ groups: [m.conn.g.key], conn: m.conn.id }); return; }
+      if (m) { back(); return; }
       S.win = null;
     } else S.win = s.map((v) => tl.x.invert(v).getTime() / 1000);
     render();
@@ -3211,15 +3220,25 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   openDemo();
 
   /* Play: the session again from the start. The map stays where it is; what hasn't happened yet is faint, and what is
-   * happening is bright. A time window plays by itself. */
+   * happening is bright. With a time window, play slides the window along the session, and what is inside it is lit. */
   function lightTime() {
     const t = P.t, trail = P.span / 60;
     const mark = (sel) => sel.classed('later', (x) => !x.times.some((r) => r[0] <= t)).classed('now', (x) => x.times.some((r) => r[0] <= t && t <= Math.max(r[1], r[0] + trail)));
     map.classed('playing', true);
+    if (P.slide) {
+      const inside = (x) => x.times.some((r) => r[0] <= S.win[1] && r[1] >= S.win[0]);
+      map.selectAll('.nd').classed('later', (x) => !inside(x));
+      map.selectAll('.lk').classed('later', function () { return !inside(d3.select(this.parentNode).datum()); });
+      return;
+    }
     mark(map.selectAll('.nd'));
     map.selectAll('.lk').each(function () { const l = d3.select(this.parentNode).datum(); d3.select(this).classed('later', !l.times.some((r) => r[0] <= t)).classed('now', l.times.some((r) => r[0] <= t && t <= Math.max(Math.min(r[1], r[0] + 3 * trail), r[0] + trail))); });
   }
   function drawHead() {
+    if (P.slide) {
+      tl.quiet = true; tl.bg.call(tl.brush.move, S.win.map((t) => tl.x(new Date(t * 1000)))); tl.quiet = false;
+      windowLabel(); return;
+    }
     const el = $('#tl'), H = (el.clientHeight || 148) - 24, W = el.clientWidth || 800, x = tl.x(new Date(P.t * 1000));
     tl.g.selectAll('.head,.ahead').remove();
     tl.g.append('rect').attr('class', 'ahead').attr('x', x).attr('y', 0).attr('width', Math.max(0, W - tl.r + 4 - x)).attr('height', H);
@@ -3233,10 +3252,15 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   }
   function togglePlay() {
     if (!D || !D.a) return;
-    if (P.on) { pausePlay(); return; }
+    if (P.on) { if (P.slide) stopPlay(true); else pausePlay(); return; }
     if (P.t === null) {
       if (S.sel) { S.sel = null; drawPanel(); markSelection(); drawTimeline(true); }
-      [P.a, P.b] = S.win || [D.t0, D.t1]; P.span = Math.max(1, P.b - P.a); P.t = P.a;
+      const w = S.win ? S.win[1] - S.win[0] : 0, all = D.t1 - D.t0;
+      P.a = D.t0; P.b = D.t1; P.span = Math.max(1, all); P.t = P.a;
+      if (S.win && w < all * .95) {   // from where it is, or from the start once it has reached the end
+        P.slide = true; P.b = D.t1 - w; P.t = S.win[1] < D.t1 - all / 1000 ? S.win[0] : D.t0; S.win = [P.t, P.t + w];
+        compute(); drawMap(); drawTimeline(); drawPanel();
+      }
     }
     P.on = true; P.last = 0; playButton();
     P.raf = requestAnimationFrame(step);
@@ -3246,6 +3270,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     if (!P.on) return;
     if (P.last) P.t += (now - P.last) / PLAY_MS * P.span;
     P.last = now;
+    if (P.slide) { const w = S.win[1] - S.win[0], t = Math.min(P.t, P.b); S.win = [t, t + w]; }
     if (P.t >= P.b) { stopPlay(true); return; }
     lightTime(); drawHead();
     P.raf = requestAnimationFrame(step);
@@ -3253,9 +3278,10 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   function pausePlay() { P.on = false; cancelAnimationFrame(P.raf); playButton(); }
   function stopPlay(redraw) {
     if (P.t === null) return;
-    P.on = false; P.t = null; cancelAnimationFrame(P.raf); playButton();
+    const slid = P.slide;
+    P.on = false; P.slide = false; P.t = null; cancelAnimationFrame(P.raf); playButton();
     map.classed('playing', false).selectAll('.later,.now').classed('later', false).classed('now', false);
-    if (redraw) drawTimeline(true);
+    if (redraw && slid) render(); else if (redraw) drawTimeline(true);
   }
 }
 

@@ -13,11 +13,11 @@
     else el.innerHTML = '<button class="lnk back" data-act="overview">← Overview</button>' + (s.gone ? goneHTML() : s.call !== undefined ? callHTML(D.log.calls[s.call]) : s.groups.length === 1 && V.byKey.get(s.groups[0]) ? groupHTML(V.byKey.get(s.groups[0]), s.conn) : manyHTML(s));
   }
   function overviewHTML() {
-    const s = D.a.summary, mine = s.conns - s.other - s.app, hot = V.groups.filter((g) => g.score > 0), n = notes();
-    let h = '<h2>' + (hot.some((g) => g.score >= HIGH) ? 'Something here needs a look' : hot.length ? 'A few things to check' : 'Nothing stands out') + '</h2><p class="s2">' + (S.win || S.test ? 'In the part you\'re looking at' : 'The whole session') + '</p>';
-    h += '<div class="stats"><div><b>' + num(s.matched + s.expected) + ' of ' + num(mine) + '</b>accounted for</div><div><b>' + num(s.unexplained) + '</b>unexplained</div><button data-act="big" title="See what moved the most"><b>' + bytes(d3.sum(V.big, (g) => g.up + g.down)) + '</b>moved by everything on this machine <span class="lnk">Biggest first</span></button></div>';
+    const s = D.a.summary, n1 = (k) => V.counts.get(k) || 0, mine = n1('matched') + n1('expected') + n1('unexplained') + n1('unattributed'), hot = V.groups.filter((g) => g.score > 0), n = notes();
+    let h = '<h2>' + (hot.some((g) => g.score >= HIGH) ? 'Something here needs a look' : hot.length ? 'A few things to check' : 'Nothing stands out') + '</h2><p class="s2">' + (cutTo() || S.test ? 'In the part you\'re looking at' : 'The whole session') + '</p>';
+    h += '<div class="stats"><div><b>' + num(n1('matched') + n1('expected')) + ' of ' + num(mine) + '</b>accounted for</div><div><b>' + num(n1('unexplained')) + '</b>unexplained</div><button data-act="big" title="See what moved the most"><b>' + bytes(d3.sum(V.big, (g) => g.up + g.down)) + '</b>moved by everything on this machine <span class="lnk">Biggest first</span></button></div>';
     if (hot.length) h += '<h3>Worth a look</h3>' + hot.slice(0, 40).map(groupRow).join('');
-    const sec = D.a.secrets.filter((x) => x.t > D.t0 - 600 && x.t < D.t1 && (!S.win || (x.t >= S.win[0] && x.t <= S.win[1])));
+    const sec = D.a.secrets.filter((x) => x.t > D.t0 - 600 && x.t < D.t1 && (!cutTo() || (x.t >= S.win[0] && x.t <= S.win[1])));
     if (sec.length) h += '<h3>Credentials the agent opened</h3>' + Array.from(new Set(sec.map((x) => x.call))).slice(0, 12).map((c) => callRow(c, esc(c.secrets[0].what))).join('');
     const rest = V.groups.filter((g) => !g.score && g.label !== 'other');
     if (rest.length) h += '<h3>Everything else</h3>' + rest.slice(0, 60).map(groupRow).join('') + (rest.length > 60 ? '<p class="s2">and ' + num(rest.length - 60) + ' more. Filter to narrow it down.</p>' : '');
@@ -27,7 +27,7 @@
   // every program on the machine, not only the agent, largest first
   function bigHTML() {
     const all = d3.sum(V.big, (g) => g.up + g.down) || 1, list = V.big.slice(0, 50);
-    return '<h2>Biggest first</h2><p class="s2">Everything this machine sent and received' + (S.win || S.test ? ' in the part you\'re looking at' : '') + ', whichever program did it. ' + bytes(all) + ' in all.</p><div class="big">' +
+    return '<h2>Biggest first</h2><p class="s2">Everything this machine sent and received' + (cutTo() || S.test ? ' in the part you\'re looking at' : '') + ', whichever program did it. ' + bytes(all) + ' in all.</p><div class="big">' +
       list.map((g) => { const n = g.up + g.down, pc = n / all * 100; return row('data-big="' + esc(g.key) + '"', colour(g), esc(g.host), esc(g.program || 'Program unknown') + ' · ' + LABELS[g.label][0] + ' · ' + plural(g.conns.length, 'connection') + '<br>↑ ' + bytes(g.up) + ' ↓ ' + bytes(g.down), bytes(n), '<span class="bar" style="width:' + Math.max(1, pc).toFixed(1) + '%"></span>'); }).join('') +
       '</div>' + (V.big.length > list.length ? '<p class="s2">and ' + num(V.big.length - list.length) + ' smaller. Filter with <code>received&gt;10M</code> or <code>sent&gt;10M</code>.</p>' : '');
   }

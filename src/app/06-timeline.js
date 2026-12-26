@@ -1,7 +1,7 @@
   /* The timeline: tool calls on top, connections below, on one clock. Drag for a time window, click a mark to open it. */
   const tl = { svg: d3.select('#tl'), l: 78, r: 16 };
   tl.g = tl.svg.append('g');
-  tl.brush = d3.brushX().on('end', brushed);
+  tl.brush = d3.brushX().on('start', (e) => { if (e.sourceEvent && P.slide) pausePlay(); }).on('end', brushed);
   tl.bg = tl.svg.append('g').attr('class', 'brush');
 
   function drawTimeline(marksOnly) {
@@ -26,11 +26,11 @@
       g.append('rect').attr('x', x0).attr('y', y).attr('width', x1 - x0).attr('height', laneH - 2).attr('rx', 2).attr('class', used ? null : 'off').style('fill', c.secrets.length ? 'var(--warn)' : c.kind === 'file' || c.kind === 'hosted' || c.kind === 'agent' ? 'var(--quiet)' : 'var(--ok)');
       tl.marks.push({ x0, x1, y0: y - 1, y1: y + laneH, call: c.i, tip: '<b>' + esc(c.label) + '</b> ' + clock(c.t0) + (c.secrets.length ? '<br>opens ' + esc(c.secrets[0].what) : '') });
     }
-    const h = d3.scaleLog().domain([200, Math.max(1e5, d3.max(V.conns, (c) => c.up + c.down) || 1)]).range([6, base - mid - 5]).clamp(true);
-    for (const c of V.conns.slice().sort((a, b) => flagged(a) - flagged(b) || a.score - b.score)) {
+    const h = d3.scaleLog().domain([200, Math.max(1e5, d3.max(V.line, (c) => c.up + c.down) || 1)]).range([6, base - mid - 5]).clamp(true);
+    for (const c of V.line.slice().sort((a, b) => flagged(a) - flagged(b) || a.score - b.score)) {
       const x0 = X(c.t0), w = Math.max(3, Math.min(W - tl.r, X(c.t1)) - x0), hh = h(Math.max(200, c.up + c.down));
       // a tick where it opened, as tall as it was big, and a thin tail for as long as it stayed open
-      const cls = lit && !lit.has(c.g.key) ? 'off' : null, op = flagged(c) ? 1 : .65;
+      const cls = (lit && !lit.has(c.g.key)) || (S.win && !P.slide && !(c.t0 <= S.win[1] && c.t1 >= S.win[0])) ? 'off' : null, op = flagged(c) ? 1 : .65;
       if (w > 4) g.append('rect').attr('x', x0).attr('y', mid + 2).attr('width', w).attr('height', 3).attr('class', cls).style('fill', colour(c)).style('fill-opacity', op * .7);
       g.append('rect').attr('x', x0).attr('y', mid + 2).attr('width', 3).attr('height', hh).attr('rx', 1.5).attr('class', cls).style('fill', colour(c)).style('fill-opacity', op);
       tl.marks.push({ x0, x1: x0 + 3, y0: mid, y1: mid + hh + 4, conn: c, tip: '<b>' + esc(c.host) + '</b> ' + clock(c.t0) + '<br>' + LABELS[c.label][0] + ' · ' + esc((c.proc && c.proc.name) || 'program unknown') });
@@ -41,8 +41,9 @@
       tl.bg.on('mousemove', (e) => { const m = hitMark(e); tip(m && !e.buttons ? m.tip : null, e); }).on('mouseleave', () => tip());
     }
     if (P.t !== null) { drawHead(); return; }
-    $('#winlbl').innerHTML = S.win ? '<b>' + clock(S.win[0]) + '</b> to<br><b>' + clock(S.win[1]) + '</b>' : 'Whole session';
+    windowLabel();
   }
+  function windowLabel() { $('#winlbl').innerHTML = S.win ? '<b>' + clock(S.win[0]) + '</b> to<br><b>' + clock(S.win[1]) + '</b>' : 'Whole session'; }
   function hitMark(e) {
     const [px, py] = d3.pointer(e, $('#tl'));
     let best = null, d = 6;
@@ -51,13 +52,14 @@
   }
   function brushed(e) {
     if (tl.quiet || !D || !D.a) return;
+    const slid = P.slide, back = () => (slid ? render() : drawTimeline());   // the click keeps the window that was there
     stopPlay();
     const s = e.selection;
     if (!s || s[1] - s[0] < 4) {
       const m = e.sourceEvent && hitMark(e.sourceEvent);
-      if (m && m.call !== undefined) { drawTimeline(); select({ call: m.call }); return; }
-      if (m && m.conn) { drawTimeline(); select({ groups: [m.conn.g.key], conn: m.conn.id }); return; }
-      if (m) return;
+      if (m && m.call !== undefined) { back(); select({ call: m.call }); return; }
+      if (m && m.conn) { if (S.win && !(m.conn.t0 <= S.win[1] && m.conn.t1 >= S.win[0])) { S.win = null; render(); } else back(); select({ groups: [m.conn.g.key], conn: m.conn.id }); return; }
+      if (m) { back(); return; }
       S.win = null;
     } else S.win = s.map((v) => tl.x.invert(v).getTime() / 1000);
     render();

@@ -37,7 +37,7 @@
   const colour = (x) => (flagged(x) ? 'var(--warn)' : LABELS[x.label][1]);
 
   let D = null, V = null, FILES = [];
-  const P = { on: false, t: null, a: 0, b: 0, span: 1, last: 0, raf: 0 };   // playing the session back
+  const P = { on: false, slide: false, t: null, a: 0, b: 0, span: 1, last: 0, raf: 0 };   // playing the session back
   const S = { tz: recall('tz') === 'local' ? 'local' : 'utc', show: new Set(['unexplained', 'matched', 'expected', 'app', 'unattributed']), query: '', test: null, win: null, sel: null, width: 'up', reveal: false, more: false };
 
   function toast(msg, ms) {
