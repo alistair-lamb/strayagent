@@ -23,7 +23,7 @@
 
   // ---------- agents ----------
   const AGENTS = {   // as numbat names them -> the program names they run under, and the hosts they talk to by themselves
-    'claude-code': [/^claude/i, ['anthropic.com', 'claude.ai', 'claude.com', 'claudeusercontent.com', 'statsig.com', 'statsigapi.net', 'sentry.io', 'datadoghq.com', 'storage.googleapis.com', 'raw.githubusercontent.com']],
+    'claude-code': [/^(claude|\d+\.\d+\.\d+$)/i, ['anthropic.com', 'claude.ai', 'claude.com', 'claudeusercontent.com', 'statsig.com', 'statsigapi.net', 'sentry.io', 'datadoghq.com', 'storage.googleapis.com', 'raw.githubusercontent.com']],
     'cowork': [/^claude/i, ['anthropic.com', 'claude.ai', 'claude.com', 'claudeusercontent.com', 'sentry.io', 'statsig.com', 'datadoghq.com']],
     'codex': [/^(codex|chatgpt)/i, ['openai.com', 'chatgpt.com', 'oaistatic.com', 'oaiusercontent.com', 'statsigapi.net']],
     'gemini-cli': [/^gemini/i, ['googleapis.com', 'google.com']],
@@ -106,7 +106,7 @@
     function whose(f) {
       const p = f.proc;
       if (!p) return 'unknown';
-      if (isAgentName(p)) return 'agent';
+      if (isAgentName(p) || (p.pid && tree.has(p.pid) && tree.get(p.pid).agent)) return 'agent';
       if (p.chain && p.chain.some(isAgentName)) return 'child';
       if (p.chain && p.whole) return 'other';
       let at = p.ppid || (p.chain && p.chain.length ? p.chain[p.chain.length - 1].pid : null);

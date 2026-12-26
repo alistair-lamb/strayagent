@@ -5,6 +5,7 @@
   tl.bg = tl.svg.append('g').attr('class', 'brush');
 
   function drawTimeline(marksOnly) {
+    $('#tz').textContent = S.tz === 'utc' ? 'UTC' : 'Local';
     const el = $('#tl'), W = el.clientWidth || 800, H = el.clientHeight || 148, x = (S.tz === 'utc' ? d3.scaleUtc() : d3.scaleTime()).domain([new Date(D.t0 * 1000), new Date(D.t1 * 1000)]).range([tl.l, W - tl.r]);
     const X = (t) => x(new Date(t * 1000)), top = 18, laneH = 9, lanes = 4, mid = top + lanes * laneH + 7, base = H - 24;
     tl.x = x; tl.marks = [];
@@ -39,8 +40,8 @@
       tl.quiet = true; tl.bg.call(tl.brush).call(tl.brush.move, S.win ? S.win.map(X) : null); tl.quiet = false;
       tl.bg.on('mousemove', (e) => { const m = hitMark(e); tip(m && !e.buttons ? m.tip : null, e); }).on('mouseleave', () => tip());
     }
+    if (P.t !== null) { drawHead(); return; }
     $('#winlbl').innerHTML = S.win ? '<b>' + clock(S.win[0]) + '</b> to<br><b>' + clock(S.win[1]) + '</b>' : 'Whole session';
-    $('#tz').textContent = S.tz === 'utc' ? 'UTC' : 'Local';
   }
   function hitMark(e) {
     const [px, py] = d3.pointer(e, $('#tl'));
@@ -50,6 +51,7 @@
   }
   function brushed(e) {
     if (tl.quiet || !D || !D.a) return;
+    stopPlay();
     const s = e.selection;
     if (!s || s[1] - s[0] < 4) {
       const m = e.sourceEvent && hitMark(e.sourceEvent);

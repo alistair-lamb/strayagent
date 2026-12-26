@@ -18,3 +18,31 @@ test('odd names in a log break nothing', () => {
   const f = { id: 0, proto: 6, c: '10.0.0.1', cp: 1, s: '203.0.113.1', sp: 443, first: t, last: t, bc: 1, bs: 1, sni: 'x.example', http: null, proc: { name: 'toString', pid: 1, chain: null } };
   assert.equal(analyze({ flows: [f], names: {}, meta: { start: t, end: t } }, log).conns.length, 1);
 });
+// strayagent-collect's zip, made here by hand: one packed file, one stored
+const fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib');
+function zip(files) {
+  const parts = [], dir = []; let at = 0;
+  for (const [name, data, packed] of files) {
+    const body = packed ? zlib.deflateRawSync(data) : data, n = Buffer.from(name), l = Buffer.alloc(30), c = Buffer.alloc(46);
+    l.writeUInt32LE(0x04034b50, 0); l.writeUInt16LE(packed ? 8 : 0, 8); l.writeUInt16LE(n.length, 26);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(packed ? 8 : 0, 10); c.writeUInt32LE(body.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42);
+    parts.push(l, n, body); dir.push(c, n); at += 30 + n.length + body.length;
+  }
+  const d = Buffer.concat(dir), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(d.length, 12); e.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, d, e]);
+}
+test('one zip opens the same as the files inside it', async () => {
+  const { open } = require('../src/open.js'), read = (n) => fs.readFileSync(path.join(__dirname, '..', 'demo', n)), names = ['demo.pcap', 'demo.pcap.connections.jsonl', 'demo-session.jsonl'];
+  const apart = await open(names.map((n) => new File([read(n)], n)));
+  const z = zip([[names[0], read(names[0]), true], [names[1], read(names[1]), false], [names[2], read(names[2]), true], ['about.json', Buffer.from('{\n "began": 1\n}'), true]]);
+  const one = await open([new File([z], 'x.zip')]);
+  assert.equal(one.cap.flows.length, apart.cap.flows.length); assert.deepEqual(one.log.calls, apart.log.calls); assert.equal(one.records.length, apart.records.length); assert.deepEqual(one.got, apart.got);
+  await assert.rejects(open([new File([z.subarray(0, z.length - 30)], 'x.zip')]), /cut short/);
+});
+test('program names are the same on every system', () => {
+  const { readRecord } = require('../src/owners.js');
+  const rec = (process_name, process_executable) => readRecord({ protocol: 'TCP', local_addr: '10.0.0.1:1', remote_addr: '203.0.113.1:443', first_seen: '2026-01-01T00:00:00Z', last_seen: '2026-01-01T00:00:01Z', pid: 5, process_name, process_executable }).proc.name;
+  assert.equal(rec('curl.exe', 'C:\\Windows\\System32\\curl.exe'), 'curl');
+  assert.equal(rec('2.1.40', '/Users/sam/.local/share/claude/versions/2.1.40'), 'claude');
+  assert.equal(rec('2.1.40', '/opt/other/2.1.40'), '2.1.40');
+});

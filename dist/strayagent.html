@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>strayagent</title>
-<meta name="version" content="0.1.0-rc.1">
+<meta name="version" content="0.1.0-rc.2">
 <style>
 :root{color-scheme:light dark;
   --bg:light-dark(#f4f5f7,#0e1014);--panel:light-dark(#ffffff,#15181e);--raise:light-dark(#eef0f3,#1c2027);
@@ -117,9 +117,16 @@ code{font-family:var(--mono);font-size:12px;background:var(--raise);padding:1px 
 #detail .back{margin-bottom:8px}
 
 footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px solid var(--line);background:var(--panel);height:148px}
-#tlside{display:flex;flex-direction:column;justify-content:center;gap:6px;padding:0 6px 0 16px;font-size:11.5px;color:var(--muted)}
+#tlside{display:grid;grid-template-columns:auto 1fr;align-content:center;align-items:center;gap:8px;padding:0 6px 0 14px;font-size:11.5px;color:var(--muted)}
 #tlside b{color:var(--ink);font-variant-numeric:tabular-nums}
-#tz{align-self:flex-start;height:22px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:var(--raise);color:var(--muted);font-size:11px;font-weight:600}
+#winlbl{grid-column:1/-1;line-height:1.35}
+#play{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--raise);display:grid;place-items:center;padding:0}
+#play:hover{border-color:var(--accent)}#play svg{width:16px;height:16px;fill:currentColor}
+#tl .head{stroke:var(--ink);stroke-width:1.5}#tl .ahead{fill:var(--panel);fill-opacity:.72}
+#map.playing .nd,#map.playing .lk{transition:opacity .25s,stroke-opacity .25s}
+#map.playing .nd.later{opacity:.12}#map.playing .lk.later{stroke-opacity:.03}
+#map.playing .nd.now rect{stroke:var(--c);stroke-width:2.5}#map.playing .lk.now{stroke-opacity:1}
+#tz{justify-self:start;height:22px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:var(--raise);color:var(--muted);font-size:11px;font-weight:600}
 #tl{display:block;width:100%;height:100%}
 #tl .ax text,#tl .lane{fill:var(--muted);font-size:10.5px}
 #tl .ax path,#tl .ax line,#tl .mid{stroke:var(--line)}
@@ -154,7 +161,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   <div id="left"><div id="note" role="status" hidden></div><div id="chart"><svg id="map" role="group" aria-label="What the agent logged, which program connected, and where it went"></svg></div><div id="empty" hidden></div></div>
   <aside id="detail" aria-live="polite"></aside>
 </main>
-<footer><div id="tlside"><div id="winlbl">Whole session</div><button id="tz">UTC</button></div><svg id="tl" aria-label="Tool calls above, connections below. Drag to pick a time window."></svg></footer>
+<footer><div id="tlside"><button id="play" title="Play the session (space)" aria-label="Play the session"></button><button id="tz">UTC</button><div id="winlbl">Whole session</div></div><svg id="tl" aria-label="Tool calls above, connections below. Drag to pick a time window."></svg></footer>
 <div class="ov drop" id="dropOv"><div class="box"><b>Drop the files</b><p>A capture, RustNet's connections file and the agent's log. They stay in your browser.</p></div></div>
 <div class="ov" id="busyOv"><div class="box"><b id="busyT">Reading</b><p id="busyP"></p></div></div>
 <div id="tip" role="tooltip"></div><div id="toast" role="status"></div>
@@ -1467,6 +1474,16 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       let ok = false;
       frameGroup = false;
       frameEth = false;
+      let owner = null;
+      // macOS PKTAP, which RustNet records there: Apple's own header (little-endian) with the program's name and process ID,
+      // then the frame. 149 is the number macOS writes, 258 the official one.
+      if (linktype === 149 || linktype === 258) {
+        const len = caplen >= 108 ? dv.getUint32(o, true) : 0, inner = len ? dv.getUint32(o + 8, true) : 0;
+        if (len < 108 || len > 4096 || len >= caplen || inner > 1000) { meta.unsupported++; return; }
+        const pid = dv.getUint32(o + 52, true), name = ascii(b, o + 56, 20).split('\0')[0].trim();
+        if (pid > 0 && pid < 100000) owner = { name: /^[\x20-\x7e]+$/.test(name) ? name : null, pid, ppid: null, exe: null, chain: null, exact: true };
+        linktype = inner; o += len; caplen -= len; origLen = Math.max(caplen, origLen - len);
+      }
       switch (linktype) {
         case 1: { // Ethernet
           if (caplen < 14) break;
@@ -1521,6 +1538,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
           break;
       }
       if (ok) meta.parsed++; else meta.unsupported++;
+      if (owner && lastFlow >= 0 && !flows[lastFlow].proc) flows[lastFlow].proc = owner;
       if (onProgress && base + o - lastProgress > 4e6) { lastProgress = base + o; onProgress(size ? lastProgress / size : 0, meta.packets); }
     }
 
@@ -1987,6 +2005,8 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     const m = String(s || '').match(/^\[?(.*?)\]?:(\d+)$/);
     return m ? [m[1], +m[2]] : null;
   }
+  // curl.exe is curl. A Mac can show Claude Code under its version number, because that is what its file is called.
+  const program = (name, exe) => (name && /^\d+\.\d+\.\d+$/.test(name) && /[\\/]claude[\\/]versions[\\/]/i.test(exe || '') ? 'claude' : name && name.replace(/\.exe$/i, ''));
   const text = (v) => (typeof v === 'string' && v ? v.slice(0, 400) : null);
 
   function isRecord(o) { return !!o && (('local_addr' in o && 'remote_addr' in o) || (o.event && 'source_ip' in o && 'destination_ip' in o)); }
@@ -2001,8 +2021,8 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     }
     if (!a || !b || !Number.isFinite(t0) || !Number.isFinite(t1)) return null;
     const pid = Number.isFinite(o.pid) && o.pid !== null ? o.pid : null;
-    const name = text(o.process_name);
-    const anc = o.process_lineage && Array.isArray(o.process_lineage.ancestors) ? o.process_lineage.ancestors.slice(0, 16).map((x) => ({ pid: +x.pid || null, name: text(x.name) || '?', exe: text(x.executable) })).reverse() : null;   // RustNet lists the oldest first; here the nearest parent comes first
+    const name = program(text(o.process_name), o.process_executable);
+    const anc = o.process_lineage && Array.isArray(o.process_lineage.ancestors) ? o.process_lineage.ancestors.slice(0, 16).map((x) => ({ pid: +x.pid || null, name: program(text(x.name), x.executable) || '?', exe: text(x.executable) })).reverse() : null;   // RustNet lists the oldest first; here the nearest parent comes first
     return {
       proto: PROTO[o.protocol], a, b, t0, t1,
       proc: name || pid ? { name, pid, ppid: +o.process_ppid || null, exe: text(o.process_executable), chain: anc, whole: !!anc && !o.process_lineage.truncated, exact: !/relaxed/.test(o.attribution_match || '') } : null,
@@ -2042,7 +2062,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);
 
 /* strayagent opener: works out what was dropped on it (by content, not by name) and reads it piece by piece: one capture,
- * RustNet's connection records, and any number of agent logs, each gzipped or not. Runs in a Web Worker, or on the page.
+ * RustNet's connection records, and any number of agent logs, each gzipped or not, or the one zip strayagent-collect makes. Runs in a Web Worker, or on the page.
  * From strayflow's opener. Copyright (c) 2026 Alistair Lamb · MIT License */
 (function (root) {
   'use strict';
@@ -2064,10 +2084,34 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       },
     });
   }
-  async function start(blob) {
-    const two = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+  // The files inside a zip, each as { name, size, part, packed } so it can be read piece by piece like any other.
+  async function unzip(blob) {
+    const at = Math.max(0, blob.size - 65557), tail = new DataView(await blob.slice(at).arrayBuffer());
+    let e = tail.byteLength - 22;
+    while (e >= 0 && tail.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error(blob.name + ' is cut short');
+    const count = tail.getUint16(e + 10, true), size = tail.getUint32(e + 12, true), from = tail.getUint32(e + 16, true), out = [];
+    if (from === 0xffffffff || count === 0xffff) throw new Error(blob.name + ' is too big to open as a zip. Unzip it and open the files inside');
+    const dir = new DataView(await blob.slice(from, from + size).arrayBuffer());
+    for (let i = 0, p = 0; i < count && p + 46 <= dir.byteLength; i++) {
+      const method = dir.getUint16(p + 10, true), packedSize = dir.getUint32(p + 20, true), nameLen = dir.getUint16(p + 28, true), local = dir.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(new Uint8Array(dir.buffer, p + 46, nameLen));
+      if (!name.endsWith('/') && (method === 0 || method === 8)) {
+        const head = new DataView(await blob.slice(local, local + 30).arrayBuffer());
+        const data = local + 30 + head.getUint16(26, true) + head.getUint16(28, true);
+        out.push({ name, size: dir.getUint32(p + 24, true), part: blob.slice(data, data + packedSize), packed: method === 8 });
+      }
+      p += 46 + nameLen + dir.getUint16(p + 30, true) + dir.getUint16(p + 32, true);
+    }
+    return out;
+  }
+  const isZip = async (blob) => blob.size > 22 && new DataView(await blob.slice(0, 4).arrayBuffer()).getUint32(0, false) === 0x504b0304;
+
+  async function start(file) {
+    const blob = file.part || file;
+    const two = file.packed ? [] : new Uint8Array(await blob.slice(0, 2).arrayBuffer());
     const zipped = two[0] === 0x1f && two[1] === 0x8b;
-    const reader = (zipped ? slices(blob).pipeThrough(new DecompressionStream('gzip')) : slices(blob)).getReader();
+    const reader = (file.packed || zipped ? slices(blob).pipeThrough(new DecompressionStream(zipped ? 'gzip' : 'deflate-raw')) : slices(blob)).getReader();
     let first = new Uint8Array(0);
     while (first.length < 64) {
       const { value, done } = await reader.read();
@@ -2088,7 +2132,10 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     const log = Log.createReader(), records = [];
     let cap = null, capName = null;
     const got = { capture: null, records: [], logs: [], skipped: [] };
-    for (const file of files) {
+    const all = [];
+    for (const f of files) if (await isZip(f)) all.push(...await unzip(f)); else all.push(f);
+    for (const file of all) {
+      if (/(^|\/)about\.json$/.test(file.name)) continue;   // strayagent-collect's note about itself
       const s = await start(file), kind = kindOf(s.first);
       if (kind === 'capture') {
         if (cap) throw new Error('Open one capture at a time (' + capName + ' and ' + file.name + ' are both captures)');
@@ -2150,7 +2197,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
 
   // ---------- agents ----------
   const AGENTS = {   // as numbat names them -> the program names they run under, and the hosts they talk to by themselves
-    'claude-code': [/^claude/i, ['anthropic.com', 'claude.ai', 'claude.com', 'claudeusercontent.com', 'statsig.com', 'statsigapi.net', 'sentry.io', 'datadoghq.com', 'storage.googleapis.com', 'raw.githubusercontent.com']],
+    'claude-code': [/^(claude|\d+\.\d+\.\d+$)/i, ['anthropic.com', 'claude.ai', 'claude.com', 'claudeusercontent.com', 'statsig.com', 'statsigapi.net', 'sentry.io', 'datadoghq.com', 'storage.googleapis.com', 'raw.githubusercontent.com']],
     'cowork': [/^claude/i, ['anthropic.com', 'claude.ai', 'claude.com', 'claudeusercontent.com', 'sentry.io', 'statsig.com', 'datadoghq.com']],
     'codex': [/^(codex|chatgpt)/i, ['openai.com', 'chatgpt.com', 'oaistatic.com', 'oaiusercontent.com', 'statsigapi.net']],
     'gemini-cli': [/^gemini/i, ['googleapis.com', 'google.com']],
@@ -2233,7 +2280,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     function whose(f) {
       const p = f.proc;
       if (!p) return 'unknown';
-      if (isAgentName(p)) return 'agent';
+      if (isAgentName(p) || (p.pid && tree.has(p.pid) && tree.get(p.pid).agent)) return 'agent';
       if (p.chain && p.chain.some(isAgentName)) return 'child';
       if (p.chain && p.whole) return 'other';
       let at = p.ppid || (p.chain && p.chain.length ? p.chain[p.chain.length - 1].pid : null);
@@ -2534,6 +2581,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   const colour = (x) => (flagged(x) ? 'var(--warn)' : LABELS[x.label][1]);
 
   let D = null, V = null, FILES = [];
+  const P = { on: false, t: null, a: 0, b: 0, span: 1, last: 0, raf: 0 };   // playing the session back
   const S = { tz: recall('tz') === 'local' ? 'local' : 'utc', show: new Set(['unexplained', 'matched', 'expected', 'unattributed']), query: '', test: null, win: null, sel: null, width: 'up', reveal: false, more: false };
 
   function toast(msg, ms) {
@@ -2575,6 +2623,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   const isCapture = async (f) => {
     const u = new Uint8Array(await f.slice(0, 4).arrayBuffer());
     if (u[0] === 0x1f && u[1] === 0x8b) return /\.p?cap(ng)?(\.gz)?$/i.test(f.name);
+    if (u[0] === 0x50 && u[1] === 0x4b) return true;   // a zip from strayagent-collect has a capture in it
     return ['a1b2c3d4', 'd4c3b2a1', 'a1b23c4d', '4d3cb2a1', '0a0d0d0a'].includes(Array.from(u, (x) => x.toString(16).padStart(2, '0')).join(''));
   };
 
@@ -2624,7 +2673,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       line(g.capture, 'Capture: ' + esc(g.capture), 'a capture from the same time. <code>' + RECORD + '</code> makes one.') +
       line(D.log.calls.length, 'Agent log: ' + plural(D.log.calls.length, 'tool call'), (g.logs.length ? esc(g.logs.join(', ')) + ' has no tool calls in it. Try another one from ' : 'the agent\'s log. Claude Code keeps them in ') + '<code>~/.claude/projects</code>') +
       line(g.records.length, 'Program names: ' + esc(g.records.join(', ')), 'the <code>agent.pcap.connections.jsonl</code> file RustNet writes beside the capture. It says which program made each connection.') +
-      '</ul><p>Drop them here, all at once or one by one. Nothing leaves this browser.</p><button class="lnk" data-act="demo">Show the demo instead</button></div>';
+      '</ul><p><code>strayagent-collect</code> records all of this into one file you can drop here. Or drop them in separately. Nothing leaves this browser.</p><button class="lnk" data-act="demo">Show the demo instead</button></div>';
   }
 
   // What the page can't know about these files, most important first.
@@ -2636,7 +2685,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       if (s.real > 4 && s.withProgram / s.real < .7) out.push('RustNet couldn\'t name the program for ' + num(s.real - s.withProgram) + ' of ' + num(s.real) + ' connections, usually short-lived ones. It catches those when it can use eBPF, which needs root on Linux. If many are missing, try its <code>--no-sandbox</code> option.');
       if (!s.withChain) out.push('The capture names programs, but not what started them, so some can\'t be tied to the agent. The <code>.connections.jsonl</code> file from <code>--pcap-export</code> has that.');
       const early = s.logT0 - s.capT0, late = s.capT1 - s.logT1, part = Math.max(0, s.capT0 - s.logT0);
-      if (part > 60) out.push('The capture starts ' + dur(part) + ' into the log. What the agent did before that isn\'t in it.');
+      if (part > 660) out.push('The capture starts ' + dur(part) + ' into the log. What the agent did before that isn\'t in it.');
       if (late > 300 || early > 300) out.push('The capture runs ' + dur(Math.max(late, early)) + ' ' + (late > early ? 'past the end' : 'before the start') + ' of the log. Connections out there are left as "Can\'t tell".');
     }
     if (D.got.skipped.length) out.push('Not used: ' + esc(D.got.skipped.join(', ')) + '.');
@@ -2668,6 +2717,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     V.notSeen = D.a.notSeen.filter((x) => (!w || (x.call.t0 <= w[1] && x.call.t1 >= w[0])) && !S.test && S.show.has('matched'));
   }
   function render() {
+    stopPlay();
     const ready = !!(D && D.a);
     $('#empty').hidden = ready; $('#chart').hidden = !ready;
     document.querySelector('footer').style.visibility = ready ? '' : 'hidden';
@@ -2689,7 +2739,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     }
     $('#sub').innerHTML = h;
   }
-  function select(sel) { S.sel = sel; drawPanel(); markSelection(); drawTimeline(true); $('#detail').scrollTop = 0; }
+  function select(sel) { if (P.on) pausePlay(); else if (P.t !== null && sel) stopPlay(true); S.sel = sel; drawPanel(); markSelection(); drawTimeline(true); $('#detail').scrollTop = 0; }
 
   /* The map: what the agent logged -> the program that connected -> where it went. The left column comes from the agent's
    * own log, the other two from the capture, so a line that starts at "Nothing in the log" is the thing to look at. */
@@ -2799,7 +2849,12 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     const sc = nd.filter((n) => n.col === 'c' && n.score).append('g').attr('class', 'sc').attr('transform', (n) => `translate(${n.w - 38},7)`);
     sc.append('rect').attr('width', 30).attr('height', 17).attr('rx', 8.5); sc.append('text').attr('x', 15).attr('y', 12.500).attr('text-anchor', 'middle').text((n) => n.score);
     nd.on('mouseenter', (e, n) => light(n.groups)).on('mousemove', (e, n) => tip(nodeTip(n), e)).on('mouseleave', () => { tip(); markSelection(); }).on('click', (e, n) => pickNode(n)).on('keydown', (e, n) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickNode(n); } });
+    // when each node and line first and last does something, for playing the session back
+    const times = (groups, calls) => (calls ? Array.from(calls, (c) => [c.t0, c.t1]) : Array.from(groups).flatMap((k) => V.byKey.get(k).conns.map((c) => [c.t0, c.t1])));
+    for (const n of g.nodes) n.times = times(n.gone ? [] : n.groups, n.gone ? new Set(V.notSeen.map((x) => x.call)) : n.calls);
+    for (const l of g.links) l.times = times(l.groups);
     markSelection();
+    if (P.t !== null) lightTime();
   }
   const nodeTip = (n) => '<b>' + esc(n.name) + '</b>' + (n.name.length + n.sub.length > 40 ? '<br>' + esc(n.sub) : '');
   function pickNode(n) {
@@ -2893,6 +2948,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   tl.bg = tl.svg.append('g').attr('class', 'brush');
 
   function drawTimeline(marksOnly) {
+    $('#tz').textContent = S.tz === 'utc' ? 'UTC' : 'Local';
     const el = $('#tl'), W = el.clientWidth || 800, H = el.clientHeight || 148, x = (S.tz === 'utc' ? d3.scaleUtc() : d3.scaleTime()).domain([new Date(D.t0 * 1000), new Date(D.t1 * 1000)]).range([tl.l, W - tl.r]);
     const X = (t) => x(new Date(t * 1000)), top = 18, laneH = 9, lanes = 4, mid = top + lanes * laneH + 7, base = H - 24;
     tl.x = x; tl.marks = [];
@@ -2927,8 +2983,8 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       tl.quiet = true; tl.bg.call(tl.brush).call(tl.brush.move, S.win ? S.win.map(X) : null); tl.quiet = false;
       tl.bg.on('mousemove', (e) => { const m = hitMark(e); tip(m && !e.buttons ? m.tip : null, e); }).on('mouseleave', () => tip());
     }
+    if (P.t !== null) { drawHead(); return; }
     $('#winlbl').innerHTML = S.win ? '<b>' + clock(S.win[0]) + '</b> to<br><b>' + clock(S.win[1]) + '</b>' : 'Whole session';
-    $('#tz').textContent = S.tz === 'utc' ? 'UTC' : 'Local';
   }
   function hitMark(e) {
     const [px, py] = d3.pointer(e, $('#tl'));
@@ -2938,6 +2994,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   }
   function brushed(e) {
     if (tl.quiet || !D || !D.a) return;
+    stopPlay();
     const s = e.selection;
     if (!s || s[1] - s[0] < 4) {
       const m = e.sourceEvent && hitMark(e.sourceEvent);
@@ -2998,10 +3055,60 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   addEventListener('dragleave', (e) => { if (hasFiles(e) && --drags <= 0) { drags = 0; $('#dropOv').classList.remove('on'); } });
   addEventListener('dragover', (e) => e.preventDefault());
   addEventListener('drop', (e) => { e.preventDefault(); drags = 0; $('#dropOv').classList.remove('on'); if (e.dataTransfer) addFiles(e.dataTransfer.files); });
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && D && D.a) { $('#exportPop').classList.remove('on'); if (S.sel) select(null); } if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); $('#q').focus(); } });
+  $('#play').addEventListener('click', togglePlay);
+  addEventListener('keydown', (e) => { if (e.key === ' ' && !e.target.closest('input,button,[role=button],a') && D && D.a) { e.preventDefault(); togglePlay(); } if (e.key === 'Escape' && D && D.a) { $('#exportPop').classList.remove('on'); if (S.sel) select(null); } if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); $('#q').focus(); } });
   let sizing;
   addEventListener('resize', () => { clearTimeout(sizing); sizing = setTimeout(() => D && D.a && (drawMap(), drawTimeline()), 120); });
+  playButton();
   openDemo();
+
+  /* Play: the session again from the start. The map stays where it is; what hasn't happened yet is faint, and what is
+   * happening is bright. A time window plays by itself. */
+  function lightTime() {
+    const t = P.t, trail = P.span / 60;
+    const mark = (sel) => sel.classed('later', (x) => !x.times.some((r) => r[0] <= t)).classed('now', (x) => x.times.some((r) => r[0] <= t && t <= Math.max(r[1], r[0] + trail)));
+    map.classed('playing', true);
+    mark(map.selectAll('.nd'));
+    map.selectAll('.lk').each(function () { const l = d3.select(this.parentNode).datum(); d3.select(this).classed('later', !l.times.some((r) => r[0] <= t)).classed('now', l.times.some((r) => r[0] <= t && t <= Math.max(Math.min(r[1], r[0] + 3 * trail), r[0] + trail))); });
+  }
+  function drawHead() {
+    const el = $('#tl'), H = (el.clientHeight || 148) - 24, W = el.clientWidth || 800, x = tl.x(new Date(P.t * 1000));
+    tl.g.selectAll('.head,.ahead').remove();
+    tl.g.append('rect').attr('class', 'ahead').attr('x', x).attr('y', 0).attr('width', Math.max(0, W - tl.r + 4 - x)).attr('height', H);
+    tl.g.append('line').attr('class', 'head').attr('x1', x).attr('x2', x).attr('y1', 0).attr('y2', H);
+    $('#winlbl').innerHTML = '<b>' + clock(P.t) + '</b><br>' + dur(P.t - P.a) + ' in';
+  }
+  function playButton() {
+    const b = $('#play');
+    b.innerHTML = P.on ? '<svg viewBox="0 0 16 16"><path d="M3.500 2h3v12h-3zM9.500 2h3v12h-3z"/></svg>' : '<svg viewBox="0 0 16 16"><path d="M4 1.800v12.400L14 8z"/></svg>';
+    b.setAttribute('aria-label', P.on ? 'Pause' : 'Play the session'); b.title = (P.on ? 'Pause' : 'Play the session') + ' (space)';
+  }
+  function togglePlay() {
+    if (!D || !D.a) return;
+    if (P.on) { pausePlay(); return; }
+    if (P.t === null) {
+      if (S.sel) { S.sel = null; drawPanel(); markSelection(); drawTimeline(true); }
+      [P.a, P.b] = S.win || [D.t0, D.t1]; P.span = Math.max(1, P.b - P.a); P.t = P.a;
+    }
+    P.on = true; P.last = 0; playButton();
+    P.raf = requestAnimationFrame(step);
+  }
+  const PLAY_MS = 24000;   // one pass, however long the session
+  function step(now) {
+    if (!P.on) return;
+    if (P.last) P.t += (now - P.last) / PLAY_MS * P.span;
+    P.last = now;
+    if (P.t >= P.b) { stopPlay(true); return; }
+    lightTime(); drawHead();
+    P.raf = requestAnimationFrame(step);
+  }
+  function pausePlay() { P.on = false; cancelAnimationFrame(P.raf); playButton(); }
+  function stopPlay(redraw) {
+    if (P.t === null) return;
+    P.on = false; P.t = null; cancelAnimationFrame(P.raf); playButton();
+    map.classed('playing', false).selectAll('.later,.now').classed('later', false).classed('now', false);
+    if (redraw) drawTimeline(true);
+  }
 }
 
 </script>

@@ -771,6 +771,16 @@
       let ok = false;
       frameGroup = false;
       frameEth = false;
+      let owner = null;
+      // macOS PKTAP, which RustNet records there: Apple's own header (little-endian) with the program's name and process ID,
+      // then the frame. 149 is the number macOS writes, 258 the official one.
+      if (linktype === 149 || linktype === 258) {
+        const len = caplen >= 108 ? dv.getUint32(o, true) : 0, inner = len ? dv.getUint32(o + 8, true) : 0;
+        if (len < 108 || len > 4096 || len >= caplen || inner > 1000) { meta.unsupported++; return; }
+        const pid = dv.getUint32(o + 52, true), name = ascii(b, o + 56, 20).split('\0')[0].trim();
+        if (pid > 0 && pid < 100000) owner = { name: /^[\x20-\x7e]+$/.test(name) ? name : null, pid, ppid: null, exe: null, chain: null, exact: true };
+        linktype = inner; o += len; caplen -= len; origLen = Math.max(caplen, origLen - len);
+      }
       switch (linktype) {
         case 1: { // Ethernet
           if (caplen < 14) break;
@@ -825,6 +835,7 @@
           break;
       }
       if (ok) meta.parsed++; else meta.unsupported++;
+      if (owner && lastFlow >= 0 && !flows[lastFlow].proc) flows[lastFlow].proc = owner;
       if (onProgress && base + o - lastProgress > 4e6) { lastProgress = base + o; onProgress(size ? lastProgress / size : 0, meta.packets); }
     }
 

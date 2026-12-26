@@ -23,6 +23,7 @@
     V.notSeen = D.a.notSeen.filter((x) => (!w || (x.call.t0 <= w[1] && x.call.t1 >= w[0])) && !S.test && S.show.has('matched'));
   }
   function render() {
+    stopPlay();
     const ready = !!(D && D.a);
     $('#empty').hidden = ready; $('#chart').hidden = !ready;
     document.querySelector('footer').style.visibility = ready ? '' : 'hidden';
@@ -44,4 +45,4 @@
     }
     $('#sub').innerHTML = h;
   }
-  function select(sel) { S.sel = sel; drawPanel(); markSelection(); drawTimeline(true); $('#detail').scrollTop = 0; }
+  function select(sel) { if (P.on) pausePlay(); else if (P.t !== null && sel) stopPlay(true); S.sel = sel; drawPanel(); markSelection(); drawTimeline(true); $('#detail').scrollTop = 0; }

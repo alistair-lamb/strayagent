@@ -47,7 +47,9 @@
   addEventListener('dragleave', (e) => { if (hasFiles(e) && --drags <= 0) { drags = 0; $('#dropOv').classList.remove('on'); } });
   addEventListener('dragover', (e) => e.preventDefault());
   addEventListener('drop', (e) => { e.preventDefault(); drags = 0; $('#dropOv').classList.remove('on'); if (e.dataTransfer) addFiles(e.dataTransfer.files); });
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && D && D.a) { $('#exportPop').classList.remove('on'); if (S.sel) select(null); } if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); $('#q').focus(); } });
+  $('#play').addEventListener('click', togglePlay);
+  addEventListener('keydown', (e) => { if (e.key === ' ' && !e.target.closest('input,button,[role=button],a') && D && D.a) { e.preventDefault(); togglePlay(); } if (e.key === 'Escape' && D && D.a) { $('#exportPop').classList.remove('on'); if (S.sel) select(null); } if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); $('#q').focus(); } });
   let sizing;
   addEventListener('resize', () => { clearTimeout(sizing); sizing = setTimeout(() => D && D.a && (drawMap(), drawTimeline()), 120); });
+  playButton();
   openDemo();

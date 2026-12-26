@@ -12,6 +12,8 @@
     const m = String(s || '').match(/^\[?(.*?)\]?:(\d+)$/);
     return m ? [m[1], +m[2]] : null;
   }
+  // curl.exe is curl. A Mac can show Claude Code under its version number, because that is what its file is called.
+  const program = (name, exe) => (name && /^\d+\.\d+\.\d+$/.test(name) && /[\\/]claude[\\/]versions[\\/]/i.test(exe || '') ? 'claude' : name && name.replace(/\.exe$/i, ''));
   const text = (v) => (typeof v === 'string' && v ? v.slice(0, 400) : null);
 
   function isRecord(o) { return !!o && (('local_addr' in o && 'remote_addr' in o) || (o.event && 'source_ip' in o && 'destination_ip' in o)); }
@@ -26,8 +28,8 @@
     }
     if (!a || !b || !Number.isFinite(t0) || !Number.isFinite(t1)) return null;
     const pid = Number.isFinite(o.pid) && o.pid !== null ? o.pid : null;
-    const name = text(o.process_name);
-    const anc = o.process_lineage && Array.isArray(o.process_lineage.ancestors) ? o.process_lineage.ancestors.slice(0, 16).map((x) => ({ pid: +x.pid || null, name: text(x.name) || '?', exe: text(x.executable) })).reverse() : null;   // RustNet lists the oldest first; here the nearest parent comes first
+    const name = program(text(o.process_name), o.process_executable);
+    const anc = o.process_lineage && Array.isArray(o.process_lineage.ancestors) ? o.process_lineage.ancestors.slice(0, 16).map((x) => ({ pid: +x.pid || null, name: program(text(x.name), x.executable) || '?', exe: text(x.executable) })).reverse() : null;   // RustNet lists the oldest first; here the nearest parent comes first
     return {
       proto: PROTO[o.protocol], a, b, t0, t1,
       proc: name || pid ? { name, pid, ppid: +o.process_ppid || null, exe: text(o.process_executable), chain: anc, whole: !!anc && !o.process_lineage.truncated, exact: !/relaxed/.test(o.attribution_match || '') } : null,

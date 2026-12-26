@@ -106,7 +106,12 @@
     const sc = nd.filter((n) => n.col === 'c' && n.score).append('g').attr('class', 'sc').attr('transform', (n) => `translate(${n.w - 38},7)`);
     sc.append('rect').attr('width', 30).attr('height', 17).attr('rx', 8.5); sc.append('text').attr('x', 15).attr('y', 12.500).attr('text-anchor', 'middle').text((n) => n.score);
     nd.on('mouseenter', (e, n) => light(n.groups)).on('mousemove', (e, n) => tip(nodeTip(n), e)).on('mouseleave', () => { tip(); markSelection(); }).on('click', (e, n) => pickNode(n)).on('keydown', (e, n) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickNode(n); } });
+    // when each node and line first and last does something, for playing the session back
+    const times = (groups, calls) => (calls ? Array.from(calls, (c) => [c.t0, c.t1]) : Array.from(groups).flatMap((k) => V.byKey.get(k).conns.map((c) => [c.t0, c.t1])));
+    for (const n of g.nodes) n.times = times(n.gone ? [] : n.groups, n.gone ? new Set(V.notSeen.map((x) => x.call)) : n.calls);
+    for (const l of g.links) l.times = times(l.groups);
     markSelection();
+    if (P.t !== null) lightTime();
   }
   const nodeTip = (n) => '<b>' + esc(n.name) + '</b>' + (n.name.length + n.sub.length > 40 ? '<br>' + esc(n.sub) : '');
   function pickNode(n) {

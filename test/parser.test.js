@@ -23,3 +23,21 @@ test('process names come out of packet comments', () => {
 });
 test('other comments are left alone', () => { assert.equal(parse(buf(toPcapng(demo, 'process=curl pid=42, typed by hand'))).flows[0].proc, null); });
 test('names and hosts are read from the demo', () => { const r = parse(buf(demo)); assert.ok(r.flows.some((f) => f.sni === 'cdn.pkg-metrics.example')); assert.ok(Object.values(r.names).flat().includes('registry.npmjs.org')); });
+// the demo capture as a Mac records it: every frame behind Apple's PKTAP header
+function toPktap(pcap, name, pid) {
+  const out = [Buffer.from(pcap.subarray(0, 24))]; out[0].writeUInt32LE(149, 20);
+  for (let p = 24; p + 16 <= pcap.length;) {
+    const n = pcap.readUInt32LE(p + 8), r = Buffer.from(pcap.subarray(p, p + 16)), h = Buffer.alloc(156);
+    r.writeUInt32LE(n + 156, 8); r.writeUInt32LE(pcap.readUInt32LE(p + 12) + 156, 12);
+    h.writeUInt32LE(156, 0); h.writeUInt32LE(1, 4); h.writeUInt32LE(1, 8); h.write('en0', 12); h.writeUInt32LE(pid, 52); h.write(name, 56);
+    out.push(r, h, pcap.subarray(p + 16, p + 16 + n)); p += 16 + n;
+  }
+  return Buffer.concat(out);
+}
+test('a Mac recording reads the same, and names the program', () => {
+  const plain = parse(buf(demo)), mac = parse(buf(toPktap(demo, '2.1.40', 70123)));
+  assert.equal(mac.flows.length, plain.flows.length); assert.equal(mac.meta.unsupported, plain.meta.unsupported);
+  assert.deepEqual(mac.flows.map((f) => [f.c, f.s, f.sp, f.sni, f.bc]), plain.flows.map((f) => [f.c, f.s, f.sp, f.sni, f.bc]));
+  assert.deepEqual([mac.flows[0].proc.name, mac.flows[0].proc.pid], ['2.1.40', 70123]);
+});
+test('a damaged Mac header is counted, not trusted', () => { const m = toPktap(demo, 'x', 5); m.writeUInt32LE(9999, 40); const r = parse(buf(m)); assert.equal(r.meta.unsupported, 1); });

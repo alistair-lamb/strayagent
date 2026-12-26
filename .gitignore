@@ -9,3 +9,7 @@ __pycache__/
 !demo/demo.pcap
 !demo/demo.pcap.connections.jsonl
 !demo/demo-session.jsonl
+
+# built programs: tools/build_collector.py makes them
+dist/collector/
+*.zip

@@ -23,6 +23,7 @@
   const isCapture = async (f) => {
     const u = new Uint8Array(await f.slice(0, 4).arrayBuffer());
     if (u[0] === 0x1f && u[1] === 0x8b) return /\.p?cap(ng)?(\.gz)?$/i.test(f.name);
+    if (u[0] === 0x50 && u[1] === 0x4b) return true;   // a zip from strayagent-collect has a capture in it
     return ['a1b2c3d4', 'd4c3b2a1', 'a1b23c4d', '4d3cb2a1', '0a0d0d0a'].includes(Array.from(u, (x) => x.toString(16).padStart(2, '0')).join(''));
   };
 
@@ -72,7 +73,7 @@
       line(g.capture, 'Capture: ' + esc(g.capture), 'a capture from the same time. <code>' + RECORD + '</code> makes one.') +
       line(D.log.calls.length, 'Agent log: ' + plural(D.log.calls.length, 'tool call'), (g.logs.length ? esc(g.logs.join(', ')) + ' has no tool calls in it. Try another one from ' : 'the agent\'s log. Claude Code keeps them in ') + '<code>~/.claude/projects</code>') +
       line(g.records.length, 'Program names: ' + esc(g.records.join(', ')), 'the <code>agent.pcap.connections.jsonl</code> file RustNet writes beside the capture. It says which program made each connection.') +
-      '</ul><p>Drop them here, all at once or one by one. Nothing leaves this browser.</p><button class="lnk" data-act="demo">Show the demo instead</button></div>';
+      '</ul><p><code>strayagent-collect</code> records all of this into one file you can drop here. Or drop them in separately. Nothing leaves this browser.</p><button class="lnk" data-act="demo">Show the demo instead</button></div>';
   }
 
   // What the page can't know about these files, most important first.
@@ -84,7 +85,7 @@
       if (s.real > 4 && s.withProgram / s.real < .7) out.push('RustNet couldn\'t name the program for ' + num(s.real - s.withProgram) + ' of ' + num(s.real) + ' connections, usually short-lived ones. It catches those when it can use eBPF, which needs root on Linux. If many are missing, try its <code>--no-sandbox</code> option.');
       if (!s.withChain) out.push('The capture names programs, but not what started them, so some can\'t be tied to the agent. The <code>.connections.jsonl</code> file from <code>--pcap-export</code> has that.');
       const early = s.logT0 - s.capT0, late = s.capT1 - s.logT1, part = Math.max(0, s.capT0 - s.logT0);
-      if (part > 60) out.push('The capture starts ' + dur(part) + ' into the log. What the agent did before that isn\'t in it.');
+      if (part > 660) out.push('The capture starts ' + dur(part) + ' into the log. What the agent did before that isn\'t in it.');
       if (late > 300 || early > 300) out.push('The capture runs ' + dur(Math.max(late, early)) + ' ' + (late > early ? 'past the end' : 'before the start') + ' of the log. Connections out there are left as "Can\'t tell".');
     }
     if (D.got.skipped.length) out.push('Not used: ' + esc(D.got.skipped.join(', ')) + '.');

@@ -1,5 +1,5 @@
 /* strayagent opener: works out what was dropped on it (by content, not by name) and reads it piece by piece: one capture,
- * RustNet's connection records, and any number of agent logs, each gzipped or not. Runs in a Web Worker, or on the page.
+ * RustNet's connection records, and any number of agent logs, each gzipped or not, or the one zip strayagent-collect makes. Runs in a Web Worker, or on the page.
  * From strayflow's opener. Copyright (c) 2026 Alistair Lamb · MIT License */
 (function (root) {
   'use strict';
@@ -21,10 +21,34 @@
       },
     });
   }
-  async function start(blob) {
-    const two = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+  // The files inside a zip, each as { name, size, part, packed } so it can be read piece by piece like any other.
+  async function unzip(blob) {
+    const at = Math.max(0, blob.size - 65557), tail = new DataView(await blob.slice(at).arrayBuffer());
+    let e = tail.byteLength - 22;
+    while (e >= 0 && tail.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error(blob.name + ' is cut short');
+    const count = tail.getUint16(e + 10, true), size = tail.getUint32(e + 12, true), from = tail.getUint32(e + 16, true), out = [];
+    if (from === 0xffffffff || count === 0xffff) throw new Error(blob.name + ' is too big to open as a zip. Unzip it and open the files inside');
+    const dir = new DataView(await blob.slice(from, from + size).arrayBuffer());
+    for (let i = 0, p = 0; i < count && p + 46 <= dir.byteLength; i++) {
+      const method = dir.getUint16(p + 10, true), packedSize = dir.getUint32(p + 20, true), nameLen = dir.getUint16(p + 28, true), local = dir.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(new Uint8Array(dir.buffer, p + 46, nameLen));
+      if (!name.endsWith('/') && (method === 0 || method === 8)) {
+        const head = new DataView(await blob.slice(local, local + 30).arrayBuffer());
+        const data = local + 30 + head.getUint16(26, true) + head.getUint16(28, true);
+        out.push({ name, size: dir.getUint32(p + 24, true), part: blob.slice(data, data + packedSize), packed: method === 8 });
+      }
+      p += 46 + nameLen + dir.getUint16(p + 30, true) + dir.getUint16(p + 32, true);
+    }
+    return out;
+  }
+  const isZip = async (blob) => blob.size > 22 && new DataView(await blob.slice(0, 4).arrayBuffer()).getUint32(0, false) === 0x504b0304;
+
+  async function start(file) {
+    const blob = file.part || file;
+    const two = file.packed ? [] : new Uint8Array(await blob.slice(0, 2).arrayBuffer());
     const zipped = two[0] === 0x1f && two[1] === 0x8b;
-    const reader = (zipped ? slices(blob).pipeThrough(new DecompressionStream('gzip')) : slices(blob)).getReader();
+    const reader = (file.packed || zipped ? slices(blob).pipeThrough(new DecompressionStream(zipped ? 'gzip' : 'deflate-raw')) : slices(blob)).getReader();
     let first = new Uint8Array(0);
     while (first.length < 64) {
       const { value, done } = await reader.read();
@@ -45,7 +69,10 @@
     const log = Log.createReader(), records = [];
     let cap = null, capName = null;
     const got = { capture: null, records: [], logs: [], skipped: [] };
-    for (const file of files) {
+    const all = [];
+    for (const f of files) if (await isZip(f)) all.push(...await unzip(f)); else all.push(f);
+    for (const file of all) {
+      if (/(^|\/)about\.json$/.test(file.name)) continue;   // strayagent-collect's note about itself
       const s = await start(file), kind = kindOf(s.first);
       if (kind === 'capture') {
         if (cap) throw new Error('Open one capture at a time (' + capName + ' and ' + file.name + ' are both captures)');

@@ -6,15 +6,35 @@ It's one HTML file that runs offline in your browser. Every connection gets trac
 
 ![The demo session: an agent reads an SSH key, and an npm install script nobody asked about sends data to a new host](docs/screenshot-dark.png)
 
-It opens with a made-up session with several attacks planted in it, so you can look around first.
+It opens with a made-up session with several attacks planted in it, so you can look around first. Press play (or space) to watch a session happen in order.
 
-> **0.1.0-rc.1, not released.** Tested on a made-up session and three short real Claude Code sessions on Linux. See [what's been tested](#what-has-and-hasnt-been-tested).
+> **0.1.0-rc.2, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. Not yet run on a Mac or Windows. See [what's been tested](#what-has-and-hasnt-been-tested).
 
 ## Record a session
 
-You need [RustNet](https://github.com/domcyrus/rustnet) (tested with 1.8.0). It captures the traffic and notes which program made each connection, and what started that program.
+`strayagent-collect` is one small program for macOS, Windows and Linux. It records the traffic and the agent's log together, into one file.
 
-1. Start it before the agent does anything:
+1. Install [RustNet](https://github.com/domcyrus/rustnet) 1.8 or newer. It does the capturing, and notes which program made each connection and what started it.
+
+   | System | Install | Then |
+   |---|---|---|
+   | macOS | `brew install rustnet` | |
+   | Windows | `winget install --id domcyrus.RustNet --exact` | Install [Npcap](https://npcap.com) too, and use an administrator window |
+   | Linux | [RustNet's instructions](https://github.com/domcyrus/rustnet/blob/main/INSTALL.md) | |
+
+2. Run `strayagent-collect` in a second terminal. On macOS and Linux it runs RustNet through `sudo`, so it may ask for your password.
+3. Use the agent. When it has finished what it was doing, press Enter in the collector.
+4. Drop the `strayagent-<date>-<time>.zip` it made on `dist/strayagent.html`.
+
+It picks up every Claude Code session that was active, subagents included, from 10 minutes before the recording began. `-for 10m` stops it by itself, `-logs DIR` adds another log folder (inside WSL, for example), and anything after `--` goes to RustNet.
+
+**What's in the file:** all the traffic, the agent's tool calls with their full command lines, and the first 300 characters of each prompt. Tool output, replies and file contents are left out. It's private, so treat it that way. The collector sends nothing anywhere.
+
+A Mac may refuse to run a downloaded copy because it isn't signed. `xattr -d com.apple.quarantine strayagent-collect-macos` allows it, and so does building it yourself.
+
+### Without the collector
+
+1. Start RustNet before the agent does anything:
 
    ```sh
    sudo rustnet --pcap-export agent.pcap
@@ -96,9 +116,12 @@ npm run build          # writes dist/strayagent.html
 npm test
 npm run test:browser   # needs Python 3, Playwright and Chrome
 npm run demo           # makes the demo session again
+
+python3 tools/build_collector.py    # needs Go; writes dist/collector/
+cd collector && go test ./...
 ```
 
-`src/parser.js` and the files it uses come from [strayflow](https://github.com/alistair-lamb/strayflow) 0.8.1, with one addition: it reads the program names RustNet writes into packet comments.
+`src/parser.js` and the files it uses come from [strayflow](https://github.com/alistair-lamb/strayflow) 0.8.1, with two additions: it reads the program names RustNet writes into packet comments, and Apple's PKTAP format, which RustNet records on a Mac.
 
 ## What has and hasn't been tested
 
@@ -106,8 +129,11 @@ npm run demo           # makes the demo session again
 - Every planted step in the demo is found, and nothing ordinary in it scores. The demo and the rules have the same author, so that only shows they agree with each other.
 - Three real Claude Code sessions, each under three minutes, on one Linux machine. In the first, everything the agent did was accounted for. In the other two, a script hid the host it contacted after a key was read. With the program's name known it scored 60. Without it, 30.
 
+- The collector on Linux with real RustNet: as root, through `sudo`, and stopped by Enter, by Ctrl+C, by a timer and by its terminal closing.
+
 **Not tested**
-- macOS and Windows recordings
+- The collector on macOS or Windows. It builds for both, and no more than that is known
+- A real Mac recording (only the demo rewrapped in Apple's format)
 - RustNet with eBPF working
 - Real numbat output (only records written to match its schema)
 - Long sessions, or a real attack
@@ -120,7 +146,7 @@ npm run demo           # makes the demo session again
 - [AgentSight](https://github.com/eunomia-bpf/agentsight) traces agents live on Linux.
 - [agentplay](https://github.com/Entelligence-AI/agentplay) maps agent sessions from their own logs.
 
-strayagent records nothing and installs nothing. It reads files you already have.
+strayagent itself only reads files. Recording is a separate program, and RustNet does the capturing.
 
 ## License
 

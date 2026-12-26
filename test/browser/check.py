@@ -61,6 +61,16 @@ with sync_playwright() as p:
     pg.click('#qclear'); wait()
     check('203.0.113.90' in names(), 'clearing brings it back')
 
+    pos = lambda: pg.eval_on_selector_all('#map .nd', 'n => n.map(x => x.getAttribute("transform")).join()')
+    later = lambda: pg.locator('#map .nd.later').count()
+    was = pos(); pg.click('#play'); wait(700); a = later(); wait(9000); z = later()
+    check(a > 8 and z < a and pos() == was, 'play brings things in one by one, and nothing moves (%d faint, then %d)' % (a, z))
+    pg.click('#play'); wait(); t = text('#winlbl'); wait(600)
+    check(text('#winlbl') == t and pg.get_attribute('#play', 'aria-label') == 'Play the session', 'pause holds the moment')
+    pg.click('#map .nd[aria-label^="cdn.pkg-metrics.example"]'); wait()
+    check(later() == 0 and 'SSH private key' in text(), 'clicking something ends playback and opens it')
+    pg.keyboard.press('Escape'); wait()
+
     with pg.expect_download() as d: pg.click('#exportBtn'); pg.click('[data-x=json]')
     out = json.load(open(d.value.path()))
     check(out['counts']['unexplained'] == 10 and 'id_ed25519' not in json.dumps(out), 'the export has the counts and no file names')
