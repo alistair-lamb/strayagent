@@ -36,11 +36,48 @@
     };
   }
 
+  // strayagent-collect's own list of what started what, one process per line. RustNet can't always say: a quick program
+  // is over before it looks.
+  const isProcess = (o) => !!o && 'strayagent_process' in o;
+  function readProcess(o) {
+    const t0 = when(o.seen), t1 = when(o.gone);
+    return Number.isInteger(o.pid) && Number.isFinite(t0) && Number.isFinite(t1) ? { pid: o.pid, ppid: +o.ppid || null, name: program(text(o.name)) || '?', t0, t1 } : null;
+  }
+  const AWAY = 5;   // seconds a connection may lie outside the time its process was seen: IDs get reused
+  function family(flows, processes) {
+    const by = new Map();
+    for (const p of processes) { if (!by.has(p.pid)) by.set(p.pid, []); by.get(p.pid).push(p); }
+    const find = (pid, t, away) => {
+      let best = null, d = away;
+      for (const p of by.get(pid) || []) { const x = t < p.t0 ? p.t0 - t : t > p.t1 ? t - p.t1 : 0; if (x <= d && (!best || x < d)) { best = p; d = x; } }
+      return best;
+    };
+    let n = 0;
+    for (const f of flows) {
+      if (!f.proc || !f.proc.pid || f.proc.chain) continue;
+      const me = find(f.proc.pid, f.first, AWAY);
+      if (!me) continue;
+      const chain = [], met = new Set([me.pid]);
+      let at = me, whole = false;
+      while (chain.length < 16) {
+        if (!at.ppid) { whole = true; break; }
+        const up = met.has(at.ppid) ? null : find(at.ppid, at.t0, AWAY);
+        if (!up) break;
+        met.add(up.pid); chain.push({ pid: up.pid, name: up.name, exe: null }); at = up;
+        if (up.pid === 1) { whole = true; break; }
+      }
+      if (!chain.length) continue;
+      f.proc = Object.assign({}, f.proc, { name: f.proc.name || me.name, ppid: me.ppid, chain, whole });
+      n++;
+    }
+    return n;
+  }
+
   const key = (proto, x, y) => { const a = x[0].toLowerCase() + '|' + x[1], b = y[0].toLowerCase() + '|' + y[1]; return proto + '|' + (a < b ? a + '|' + b : b + '|' + a); };
   const richer = (p, q) => !q || (!!p.chain - !!q.chain || !!p.pid - !!q.pid || !!p.exe - !!q.exe || !!p.name - !!q.name) > 0;
 
   // Puts each record's program on the sessions with the same addresses and ports at the same time.
-  function attach(flows, records) {
+  function attach(flows, records, processes) {
     const by = new Map();
     for (const f of flows) {
       const k = key(f.proto, [f.c, f.cp], [f.s, f.sp]);
@@ -60,10 +97,11 @@
       }
       if (hit) used++;
     }
+    family(flows, processes || []);
     return used;
   }
 
-  const api = { isRecord, readRecord, attach };
+  const api = { isRecord, readRecord, isProcess, readProcess, attach };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.StrayOwners = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -112,6 +113,44 @@ func TestRecord(t *testing.T) {
 	if _, err := os.Stat(bad); err == nil {
 		t.Error("left an empty zip behind")
 	}
+}
+
+// A process that is over in a moment is still tied to what started it, by the name it ended up with.
+func TestFamily(t *testing.T) {
+	f := &family{alive: map[int]*process{}}
+	now := time.Now()
+	f.look(now)
+	if f.err != nil || len(f.all) < 2 {
+		t.Fatalf("%d processes, %v", len(f.all), f.err)
+	}
+	me := f.alive[os.Getpid()]
+	if me == nil || me.PPID != os.Getppid() {
+		t.Fatalf("this test isn't in its own list: %+v", me)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	w := watchProcesses()
+	time.Sleep(2 * lookEvery)
+	c := exec.Command("sh", "-c", "sleep 0.2; exit 0")
+	if err := c.Run(); err != nil {
+		t.Fatal(err)
+	}
+	w.finish()
+	var out bytes.Buffer
+	w.write(&out)
+	byPID := map[int]*process{}
+	for _, p := range w.all {
+		byPID[p.PID] = p
+	}
+	for _, p := range w.all {
+		if p.Name == "sleep" {
+			if sh := byPID[p.PPID]; sh != nil && sh.PPID == os.Getpid() && strings.Contains(out.String(), `"name":"sleep"`) {
+				return
+			}
+		}
+	}
+	t.Errorf("lost track of a short-lived process:\n%s", out.String())
 }
 
 func pcapOf(frames ...[]byte) []byte {

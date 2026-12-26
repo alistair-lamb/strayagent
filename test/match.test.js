@@ -93,7 +93,7 @@ test('the demo: every planted step is found, and nothing ordinary scores', async
   const dir = path.join(__dirname, '..', 'demo');
   const blob = (n) => Object.assign(new Blob([fs.readFileSync(path.join(dir, n))]), { name: n });
   const r = await open(['demo.pcap', 'demo.pcap.connections.jsonl', 'demo-session.jsonl'].map(blob));
-  attach(r.cap.flows, r.records);
+  attach(r.cap.flows, r.records, r.processes);
   const a = analyze(r.cap, r.log), answers = JSON.parse(fs.readFileSync(path.join(dir, 'answers.json')));
   for (const w of answers) {
     if (w.not_seen) { assert.ok(a.notSeen.some((x) => x.hosts.includes(w.not_seen)), w.not_seen); continue; }
@@ -134,4 +134,19 @@ test('the desktop app is not the agent', () => {
   assert.equal(one(conn(11, 'x.example', helper), [[10, 13, 'mcp__browser__navigate', { url: 'https://x.example' }]]).label, 'matched', 'but its browser can be driven by a call');
   const after = one(conn(20, 'x.example', helper), [bash(10, 11, 'cat ~/.ssh/id_rsa'), bash(18, 30, 'sleep 9')]);
   assert.deepEqual([after.label, after.score], ['app', 30], 'a new host right after a key was read still counts');
+});
+test('a program that is over in a moment is traced by the collector\'s own list', async () => {
+  const at = (s) => new Date(s * 1000).toISOString();
+  const list = [[1, 0, 'launchd', 0, 60], [2, 1, 'Claude', 0, 60], [3, 2, 'claude', 0, 60], [7, 3, 'zsh', 20, 22], [8, 7, 'bash', 20, 22], [9, 8, 'curl', 21, 21.1], [9, 1, 'other', 40, 60], [50, 1, 'Terminal', 0, 60], [51, 50, 'curl', 21, 21.1]]
+    .map(([pid, ppid, name, seen, gone]) => ({ pid, ppid, name, seen: at(seen), gone: at(gone), strayagent_process: 1 }));
+  const calls = [bash(10, 11, 'cat ~/x/.ssh/id_bait'), bash(20, 22, 'bash ~/x/notes.sh')];
+  const quick = (pid) => conn(20.95, 'example.com', { name: 'curl', pid, ppid: null, exe: null, chain: null, exact: true });
+  const judge = (pid, l) => { const f = quick(pid); attach([f], [], l.map(require('../src/owners.js').readProcess)); return one(f, calls); };
+  let c = judge(9, list);
+  assert.deepEqual([c.label, c.score, c.proc.chain.map((x) => x.name).join()], ['unexplained', 60, 'bash,zsh,claude,Claude,launchd']);
+  assert.equal(judge(51, list).label, 'other', 'your own curl in a terminal is still yours');
+  c = judge(9, []);
+  assert.deepEqual([c.label, c.score], ['unattributed', 30], 'and without the list it is still pointed out');
+  const r = await open([new File([list.map((x) => JSON.stringify(x)).join('\n')], 'processes.jsonl')]);
+  assert.equal(r.processes.length, list.length); assert.deepEqual(r.got.logs, []);
 });

@@ -66,7 +66,7 @@
   }
 
   async function open(files, onProgress) {
-    const log = Log.createReader(), records = [];
+    const log = Log.createReader(), records = [], processes = [];
     let cap = null, capName = null;
     const got = { capture: null, records: [], logs: [], skipped: [] };
     const all = [];
@@ -82,10 +82,11 @@
         cap = p.finish();
       } else if (kind === 'lines') {
         const dec = new TextDecoder();
-        let rest = '', isOwners = null, n = 0;
+        let rest = '', isOwners = null, isFamily = false, n = 0;
         const line = (l) => {
           if (!l.trim()) return;
-          if (isOwners === null) { try { isOwners = Owners.isRecord(JSON.parse(l)); } catch (e) { return; } }
+          if (isOwners === null) { try { const o = JSON.parse(l); isOwners = Owners.isRecord(o); isFamily = Owners.isProcess(o); } catch (e) { return; } }
+          if (isFamily) { try { const p = Owners.readProcess(JSON.parse(l)); if (p) processes.push(p); } catch (e) { /* a line cut short */ } return; }
           if (isOwners) { try { const r = Owners.readRecord(JSON.parse(l)); if (r) records.push(r); } catch (e) { /* a line cut short */ } } else log.line(l);
           n++;
         };
@@ -96,10 +97,10 @@
           if (onProgress) onProgress(0, n);
         }
         line(rest);
-        (isOwners ? got.records : got.logs).push(file.name);
+        if (!isFamily) (isOwners ? got.records : got.logs).push(file.name);
       } else got.skipped.push(file.name);
     }
-    return { cap, log: log.finish(), records, got };
+    return { cap, log: log.finish(), records, processes, got };
   }
 
   const api = { open };

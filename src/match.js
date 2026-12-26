@@ -47,7 +47,7 @@
     return /^Claude Helper\b/.test(p.name || '') || (!p.exe && p.name === 'Claude') || /^claude-desktop$/.test(p.name || '');
   }
   // everyday programs that aren't anyone's child process here, for captures that name a program but not what started it
-  const DESKTOP = /^(firefox|chrome|google chrome|chromium|brave|msedge|safari|opera|vivaldi|thunderbird|slack|discord|spotify|steam|zoom|teams|signal|telegram|dropbox|onedrive|systemd|networkmanager|avahi|chronyd|ntpd|snapd|packagekit|cupsd|svchost|tailscaled|dockerd|containerd|mDNSResponder|trustd|apsd|nsurlsessiond|rapportd|identityservices|searchparty|sharingd|cloudd|netbiosd|syspolicyd)/i;
+  const DESKTOP = /^(firefox|chrome|google chrome|chromium|brave|msedge|safari|opera|vivaldi|thunderbird|slack|discord|spotify|steam|zoom|teams|signal|telegram|dropbox|onedrive|systemd|networkmanager|avahi|chronyd|ntpd|snapd|packagekit|cupsd|svchost|tailscaled|dockerd|containerd|mDNSResponder|trustd|apsd|nsurlsessiond|rapportd|identityservices|searchparty|sharingd|cloudd|netbiosd|syspolicyd|kernel_task|launchd)/i;
 
   // ---------- hosts ----------
   const SHARED = /(^|\.)(github\.io|githubusercontent\.com|gitlab\.io|amazonaws\.com|cloudfront\.net|azurewebsites\.net|blob\.core\.windows\.net|azureedge\.net|herokuapp\.com|vercel\.app|netlify\.app|pages\.dev|workers\.dev|r2\.dev|web\.app|firebaseapp\.com|appspot\.com|run\.app|googleapis\.com|googleusercontent\.com|ngrok\.io|ngrok-free\.app|trycloudflare\.com|onrender\.com|fly\.dev|replit\.app|repl\.co|glitch\.me|surge\.sh|sslip\.io|nip\.io|duckdns\.org|pipedream\.net|akamaized\.net|akamaihd\.net|fastly\.net)$/i;
@@ -224,15 +224,15 @@
         const other = active.find((k) => k.hosts.length && c.proc && c.proc.name && k.programs.includes(c.proc.name.toLowerCase()));
         if (other) add('other-host-than-named', 'The command running ' + c.proc.name + ' named ' + other.hosts.slice(0, 2).join(' and ') + ', not this', other.i);
         if (!active.length && c.whose === 'child') add('nothing-running', 'No tool call was running, so something was left behind');
-      } else if ((c.how === 'no-program' || (c.how === 'app' && !provider)) && public_ && first && active.some((k) => k.kind === 'command')) {
+      } else if ((c.how === 'no-program' || c.how === 'unsure' || (c.how === 'app' && !provider)) && public_ && first && active.some((k) => k.kind === 'command')) {
         // can't be pinned on the agent, but too close to a credential to say nothing
         const s = secrets.filter((x) => x.what !== 'an .env file' && x.t <= c.t0 && c.t0 - x.t <= SECRET_FOR).pop();
-        if (s) add('unknown-after-secret', (c.how === 'app' ? 'The desktop app made this, not the agent, but the agent' : 'Which program made this isn\'t known, but the agent') + ' opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, a command was running, and nothing in the log names ' + c.host, s.call.i);
+        if (s) add('unknown-after-secret', (c.how === 'app' ? 'The desktop app made this, not the agent, but the agent' : c.how === 'unsure' ? 'What started ' + c.proc.name + ' isn\'t known, but the agent' : 'Which program made this isn\'t known, but the agent') + ' opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, a command was running, and nothing in the log names ' + c.host, s.call.i);
       } else if (c.label === 'matched' && c.how === 'named' && public_ && c.call.kind === 'command' && c.call.programs.some((p) => SENDS.has(p))) {
         const s = c.call.secrets.find((x) => !new RegExp('(--(cert|key|cacert|netrc-file)[\\w-]*|-E|-CAfile|-cert|-key)[ =]\\S*' + x.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(c.call.text));
         if (s) add('sends-a-secret', 'The same command opens ' + s.what + ' and names this host', c.call.i);
       }
-      if (public_ && first && (c.label !== 'unattributed' || c.how === 'no-program')) seenAt.set(site_, c.t0);
+      if (public_ && first && (c.label !== 'unattributed' || c.how === 'no-program' || c.how === 'unsure')) seenAt.set(site_, c.t0);
       c.score = Math.min(100, c.score);
       c.level = c.score >= HIGH ? 'high' : c.score >= MEDIUM ? 'medium' : 'low';
     }

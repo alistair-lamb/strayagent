@@ -13,6 +13,7 @@ package main
 import (
 	"archive/zip"
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -112,6 +113,7 @@ func run(length time.Duration, out string, logs dirs, extra []string) error {
 		return errors.New("stopped before recording began")
 	}
 	began := time.Now()
+	kin := watchProcesses()
 	fmt.Println("Recording. Use your agent as usual, then come back here and press Enter (or Ctrl+C) to stop.")
 
 	var timer <-chan time.Time
@@ -143,6 +145,7 @@ func run(length time.Duration, out string, logs dirs, extra []string) error {
 		}
 	}
 	ended := time.Now()
+	kin.finish()
 	fmt.Println("\nStopping...")
 	if err := rec.finish(); err != nil {
 		return fmt.Errorf("%w\nWhat was recorded is still in %s", err, tmp)
@@ -163,6 +166,14 @@ func run(length time.Duration, out string, logs dirs, extra []string) error {
 		if err := addFile(w, filepath.Join(tmp, name), name, copyIn); err != nil {
 			return fmt.Errorf("%w\nThe recording is still in %s", err, tmp)
 		}
+	}
+	var started bytes.Buffer
+	err = kin.write(&started)
+	if err == nil {
+		err = addBytes(w, "processes.jsonl", started.Bytes())
+	}
+	if err != nil {
+		return fmt.Errorf("%w\nThe recording is still in %s", err, tmp)
 	}
 	calls, sessions, problems := addLogs(w, logFolders(logs), began.Add(-lookBack), ended)
 	about, _ := json.MarshalIndent(map[string]any{
@@ -186,6 +197,9 @@ func run(length time.Duration, out string, logs dirs, extra []string) error {
 	}
 	if full {
 		fmt.Println("Stopped because this machine moved 10 GB of traffic. Everything up to then is saved.")
+	}
+	if kin.err != nil {
+		fmt.Println("Couldn't keep track of what started what, so quick programs may show as \"Can't tell\":", kin.err)
 	}
 	for _, p := range problems {
 		fmt.Println("Couldn't read a log:", p)

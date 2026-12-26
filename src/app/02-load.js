@@ -51,7 +51,7 @@
     S.sel = null; S.win = null; S.reveal = false; S.more = false;
     D = { cap: r.cap, log: r.log, got: r.got, records: r.records.length, demo: !!demo, a: null };
     if (r.cap && r.log.calls.length) {
-      D.used = StrayOwners.attach(r.cap.flows, r.records);
+      D.used = StrayOwners.attach(r.cap.flows, r.records, r.processes);
       D.a = StrayMatch.analyze(r.cap, r.log);
       const s = D.a.summary;
       D.t0 = Math.min(s.capT0, s.overlap ? s.logT0 : s.capT0); D.t1 = Math.max(s.capT1, s.overlap ? s.logT1 : s.capT1);

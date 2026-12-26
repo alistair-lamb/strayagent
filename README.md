@@ -8,7 +8,7 @@ It's one HTML file that runs offline in your browser. Every connection gets trac
 
 It opens with a made-up session with several attacks planted in it, so you can look around first. Press play (or space) to watch a session happen in order.
 
-> **0.1.0-rc.6, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac twice. Not yet run on Windows. See [what's been tested](#what-has-and-hasnt-been-tested).
+> **0.1.0-rc.7, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac twice. Not yet run on Windows. See [what's been tested](#what-has-and-hasnt-been-tested).
 
 ## Record a session
 
@@ -28,7 +28,7 @@ It opens with a made-up session with several attacks planted in it, so you can l
 
 It picks up every Claude Code session that was active, subagents included, from 10 minutes before the recording began. `-for 10m` stops it by itself, `-logs DIR` adds another log folder (inside WSL, for example), and anything after `--` goes to RustNet.
 
-**What's in the file:** every connection the machine made, from every program, not only the agent's. Each one keeps its opening (up to 24 KB each way, which is where the host names are), and after that only the size and time of each packet. Name lookups are kept whole. It also has the agent's tool calls with their full command lines, and the first 300 characters of each prompt. Tool output, replies and file contents are left out. It's private, so treat it that way. The collector sends nothing anywhere.
+**What's in the file:** every connection the machine made, from every program, not only the agent's. Each one keeps its opening (up to 24 KB each way, which is where the host names are), and after that only the size and time of each packet. Name lookups are kept whole. It also has the agent's tool calls with their full command lines, and the first 300 characters of each prompt, and the name of every program that ran on the machine with what started it, but not its arguments. Tool output, replies and file contents are left out. It's private, so treat it that way. The collector sends nothing anywhere.
 
 While it records, the full traffic sits in a temporary folder and is only cut down when you stop, so a busy machine needs the disk space. It stops by itself at 10 GB.
 
@@ -80,7 +80,7 @@ Unexplained means "look at this", not "malicious". `npm test` phoning home with 
 | 45 | First contact with a host within 10 minutes of the agent opening a key or saved login (25 after an `.env` file) |
 | 45 | One command both opens a credential and names the host it sends to |
 | 35 | A program other than the agent reaches the AI provider, which could carry data to someone else's account |
-| 30 | Program unknown, but a new host right after a key was opened, while a command ran |
+| 30 | Program unknown, or nobody knows what started it, but a new host right after a key was opened, while a command ran |
 | 20 | Straight to an address, with no name looked up |
 | 15 | Unexplained; no tool call running; a different host than the command named; mostly upload |
 | 10 | An unusual port |
@@ -135,7 +135,10 @@ cd collector && go test ./...
 - Two real Mac recordings, three to four minutes each, with Claude Code in the desktop app. Nothing in the first scored above 30. In the second, all 20 connections the agent's commands made were matched to the right moment, nothing was unexplained, and RustNet named the program every time.
 - The collector on Linux with real RustNet: as root, through `sudo`, and stopped by Enter, by Ctrl+C, by a timer and by its terminal closing.
 
+- A planted test on a real Mac: the agent read a fake SSH key, then ran a script that quietly contacted a site. rc.6 missed it, because `curl` finished before RustNet could see what started it. The collector now keeps its own list of what started what. Real recordings of the same bait on Linux score 60 when the program is named and 30 when it isn't.
+
 **Not tested**
+- The collector's list of processes on a Mac or Windows (it works on Linux)
 - The collector on Windows. It builds, and no more than that is known
 - RustNet with eBPF working
 - Real numbat output (only records written to match its schema)

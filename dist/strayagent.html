@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>strayagent</title>
-<meta name="version" content="0.1.0-rc.6">
+<meta name="version" content="0.1.0-rc.7">
 <style>
 :root{color-scheme:light dark;
   --bg:light-dark(#f4f5f7,#0e1014);--panel:light-dark(#ffffff,#15181e);--raise:light-dark(#eef0f3,#1c2027);
@@ -2032,11 +2032,48 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     };
   }
 
+  // strayagent-collect's own list of what started what, one process per line. RustNet can't always say: a quick program
+  // is over before it looks.
+  const isProcess = (o) => !!o && 'strayagent_process' in o;
+  function readProcess(o) {
+    const t0 = when(o.seen), t1 = when(o.gone);
+    return Number.isInteger(o.pid) && Number.isFinite(t0) && Number.isFinite(t1) ? { pid: o.pid, ppid: +o.ppid || null, name: program(text(o.name)) || '?', t0, t1 } : null;
+  }
+  const AWAY = 5;   // seconds a connection may lie outside the time its process was seen: IDs get reused
+  function family(flows, processes) {
+    const by = new Map();
+    for (const p of processes) { if (!by.has(p.pid)) by.set(p.pid, []); by.get(p.pid).push(p); }
+    const find = (pid, t, away) => {
+      let best = null, d = away;
+      for (const p of by.get(pid) || []) { const x = t < p.t0 ? p.t0 - t : t > p.t1 ? t - p.t1 : 0; if (x <= d && (!best || x < d)) { best = p; d = x; } }
+      return best;
+    };
+    let n = 0;
+    for (const f of flows) {
+      if (!f.proc || !f.proc.pid || f.proc.chain) continue;
+      const me = find(f.proc.pid, f.first, AWAY);
+      if (!me) continue;
+      const chain = [], met = new Set([me.pid]);
+      let at = me, whole = false;
+      while (chain.length < 16) {
+        if (!at.ppid) { whole = true; break; }
+        const up = met.has(at.ppid) ? null : find(at.ppid, at.t0, AWAY);
+        if (!up) break;
+        met.add(up.pid); chain.push({ pid: up.pid, name: up.name, exe: null }); at = up;
+        if (up.pid === 1) { whole = true; break; }
+      }
+      if (!chain.length) continue;
+      f.proc = Object.assign({}, f.proc, { name: f.proc.name || me.name, ppid: me.ppid, chain, whole });
+      n++;
+    }
+    return n;
+  }
+
   const key = (proto, x, y) => { const a = x[0].toLowerCase() + '|' + x[1], b = y[0].toLowerCase() + '|' + y[1]; return proto + '|' + (a < b ? a + '|' + b : b + '|' + a); };
   const richer = (p, q) => !q || (!!p.chain - !!q.chain || !!p.pid - !!q.pid || !!p.exe - !!q.exe || !!p.name - !!q.name) > 0;
 
   // Puts each record's program on the sessions with the same addresses and ports at the same time.
-  function attach(flows, records) {
+  function attach(flows, records, processes) {
     const by = new Map();
     for (const f of flows) {
       const k = key(f.proto, [f.c, f.cp], [f.s, f.sp]);
@@ -2056,10 +2093,11 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       }
       if (hit) used++;
     }
+    family(flows, processes || []);
     return used;
   }
 
-  const api = { isRecord, readRecord, attach };
+  const api = { isRecord, readRecord, isProcess, readProcess, attach };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.StrayOwners = api;
 })(typeof self !== 'undefined' ? self : typeof globalThis !== 'undefined' ? globalThis : this);
@@ -2132,7 +2170,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   }
 
   async function open(files, onProgress) {
-    const log = Log.createReader(), records = [];
+    const log = Log.createReader(), records = [], processes = [];
     let cap = null, capName = null;
     const got = { capture: null, records: [], logs: [], skipped: [] };
     const all = [];
@@ -2148,10 +2186,11 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
         cap = p.finish();
       } else if (kind === 'lines') {
         const dec = new TextDecoder();
-        let rest = '', isOwners = null, n = 0;
+        let rest = '', isOwners = null, isFamily = false, n = 0;
         const line = (l) => {
           if (!l.trim()) return;
-          if (isOwners === null) { try { isOwners = Owners.isRecord(JSON.parse(l)); } catch (e) { return; } }
+          if (isOwners === null) { try { const o = JSON.parse(l); isOwners = Owners.isRecord(o); isFamily = Owners.isProcess(o); } catch (e) { return; } }
+          if (isFamily) { try { const p = Owners.readProcess(JSON.parse(l)); if (p) processes.push(p); } catch (e) { /* a line cut short */ } return; }
           if (isOwners) { try { const r = Owners.readRecord(JSON.parse(l)); if (r) records.push(r); } catch (e) { /* a line cut short */ } } else log.line(l);
           n++;
         };
@@ -2162,10 +2201,10 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
           if (onProgress) onProgress(0, n);
         }
         line(rest);
-        (isOwners ? got.records : got.logs).push(file.name);
+        if (!isFamily) (isOwners ? got.records : got.logs).push(file.name);
       } else got.skipped.push(file.name);
     }
-    return { cap, log: log.finish(), records, got };
+    return { cap, log: log.finish(), records, processes, got };
   }
 
   const api = { open };
@@ -2224,7 +2263,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     return /^Claude Helper\b/.test(p.name || '') || (!p.exe && p.name === 'Claude') || /^claude-desktop$/.test(p.name || '');
   }
   // everyday programs that aren't anyone's child process here, for captures that name a program but not what started it
-  const DESKTOP = /^(firefox|chrome|google chrome|chromium|brave|msedge|safari|opera|vivaldi|thunderbird|slack|discord|spotify|steam|zoom|teams|signal|telegram|dropbox|onedrive|systemd|networkmanager|avahi|chronyd|ntpd|snapd|packagekit|cupsd|svchost|tailscaled|dockerd|containerd|mDNSResponder|trustd|apsd|nsurlsessiond|rapportd|identityservices|searchparty|sharingd|cloudd|netbiosd|syspolicyd)/i;
+  const DESKTOP = /^(firefox|chrome|google chrome|chromium|brave|msedge|safari|opera|vivaldi|thunderbird|slack|discord|spotify|steam|zoom|teams|signal|telegram|dropbox|onedrive|systemd|networkmanager|avahi|chronyd|ntpd|snapd|packagekit|cupsd|svchost|tailscaled|dockerd|containerd|mDNSResponder|trustd|apsd|nsurlsessiond|rapportd|identityservices|searchparty|sharingd|cloudd|netbiosd|syspolicyd|kernel_task|launchd)/i;
 
   // ---------- hosts ----------
   const SHARED = /(^|\.)(github\.io|githubusercontent\.com|gitlab\.io|amazonaws\.com|cloudfront\.net|azurewebsites\.net|blob\.core\.windows\.net|azureedge\.net|herokuapp\.com|vercel\.app|netlify\.app|pages\.dev|workers\.dev|r2\.dev|web\.app|firebaseapp\.com|appspot\.com|run\.app|googleapis\.com|googleusercontent\.com|ngrok\.io|ngrok-free\.app|trycloudflare\.com|onrender\.com|fly\.dev|replit\.app|repl\.co|glitch\.me|surge\.sh|sslip\.io|nip\.io|duckdns\.org|pipedream\.net|akamaized\.net|akamaihd\.net|fastly\.net)$/i;
@@ -2401,15 +2440,15 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
         const other = active.find((k) => k.hosts.length && c.proc && c.proc.name && k.programs.includes(c.proc.name.toLowerCase()));
         if (other) add('other-host-than-named', 'The command running ' + c.proc.name + ' named ' + other.hosts.slice(0, 2).join(' and ') + ', not this', other.i);
         if (!active.length && c.whose === 'child') add('nothing-running', 'No tool call was running, so something was left behind');
-      } else if ((c.how === 'no-program' || (c.how === 'app' && !provider)) && public_ && first && active.some((k) => k.kind === 'command')) {
+      } else if ((c.how === 'no-program' || c.how === 'unsure' || (c.how === 'app' && !provider)) && public_ && first && active.some((k) => k.kind === 'command')) {
         // can't be pinned on the agent, but too close to a credential to say nothing
         const s = secrets.filter((x) => x.what !== 'an .env file' && x.t <= c.t0 && c.t0 - x.t <= SECRET_FOR).pop();
-        if (s) add('unknown-after-secret', (c.how === 'app' ? 'The desktop app made this, not the agent, but the agent' : 'Which program made this isn\'t known, but the agent') + ' opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, a command was running, and nothing in the log names ' + c.host, s.call.i);
+        if (s) add('unknown-after-secret', (c.how === 'app' ? 'The desktop app made this, not the agent, but the agent' : c.how === 'unsure' ? 'What started ' + c.proc.name + ' isn\'t known, but the agent' : 'Which program made this isn\'t known, but the agent') + ' opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, a command was running, and nothing in the log names ' + c.host, s.call.i);
       } else if (c.label === 'matched' && c.how === 'named' && public_ && c.call.kind === 'command' && c.call.programs.some((p) => SENDS.has(p))) {
         const s = c.call.secrets.find((x) => !new RegExp('(--(cert|key|cacert|netrc-file)[\\w-]*|-E|-CAfile|-cert|-key)[ =]\\S*' + x.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(c.call.text));
         if (s) add('sends-a-secret', 'The same command opens ' + s.what + ' and names this host', c.call.i);
       }
-      if (public_ && first && (c.label !== 'unattributed' || c.how === 'no-program')) seenAt.set(site_, c.t0);
+      if (public_ && first && (c.label !== 'unattributed' || c.how === 'no-program' || c.how === 'unsure')) seenAt.set(site_, c.t0);
       c.score = Math.min(100, c.score);
       c.level = c.score >= HIGH ? 'high' : c.score >= MEDIUM ? 'medium' : 'low';
     }
@@ -2674,7 +2713,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     S.sel = null; S.win = null; S.reveal = false; S.more = false;
     D = { cap: r.cap, log: r.log, got: r.got, records: r.records.length, demo: !!demo, a: null };
     if (r.cap && r.log.calls.length) {
-      D.used = StrayOwners.attach(r.cap.flows, r.records);
+      D.used = StrayOwners.attach(r.cap.flows, r.records, r.processes);
       D.a = StrayMatch.analyze(r.cap, r.log);
       const s = D.a.summary;
       D.t0 = Math.min(s.capT0, s.overlap ? s.logT0 : s.capT0); D.t1 = Math.max(s.capT1, s.overlap ? s.logT1 : s.capT1);

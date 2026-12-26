@@ -17,7 +17,7 @@ try {
   const r = await open(blobs);
   if (!r.cap) throw new Error('None of these is a pcap or pcapng capture');
   if (!r.log.calls.length) throw new Error('None of these is an agent log with tool calls in it');
-  attach(r.cap.flows, r.records);
+  attach(r.cap.flows, r.records, r.processes);
   const a = analyze(r.cap, r.log);
   if (args.includes('--json')) { console.log(JSON.stringify(report(a, r), null, 2)); process.exit(0); }
   const s = a.summary, clock = (t) => new Date(t * 1000).toISOString().slice(11, 19);
