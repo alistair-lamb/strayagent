@@ -126,7 +126,7 @@ test('the desktop app is not the agent', () => {
   assert.equal(one(conn(11, 'downloads.claude.ai', app('Claude', M + 'MacOS/Claude')), []).label, 'app', 'its updates too');
   assert.equal(one(conn(11, 'x.example', app('Claude Helper', null)), []).label, 'app', 'by name alone');
   assert.equal(one(conn(11, 'x.example', app('claude', 'C:\\Program Files\\WindowsApps\\Claude_1.0_x64__abc\\app\\Claude.exe')), []).label, 'app', 'and on Windows');
-  for (const exe of [null, '/Users/a/.local/share/claude/versions/2.1.40', '/Users/a/Library/Application Support/Claude/claude-code/2.1.40/claude.app/Contents/MacOS/claude', 'C:\\Users\\a\\AppData\\Roaming\\Claude\\claude-code\\2.1.40\\claude.exe'])
+  for (const exe of [null, '/Users/a/.local/share/claude/versions/2.1.40', '/Users/a/Library/Application Support/Claude/claude-code/2.1.40/claude.app/Contents/MacOS/claude', 'C:\\Users\\a\\AppData\\Roaming\\Claude\\claude-code\\2.1.40\\claude.exe', '/Users/a/Library/Application Support/Claude/claude-code-fixed/a/claude.app/Contents/MacOS/claude'])
     assert.equal(one(conn(11, 'x.example', app('claude', exe)), []).label, 'unexplained', 'Claude Code is still the agent: ' + exe);
   const git = { name: 'git-remote-http', pid: 9, chain: [{ pid: 5, name: 'Claude', exe: M + 'MacOS/Claude' }], whole: true };
   assert.equal(one(conn(11, 'github.com', git), []).label, 'unexplained', 'what the app starts gets no pass');

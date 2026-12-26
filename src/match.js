@@ -42,12 +42,12 @@
   // when that is known, and the capital letter when it isn't. The app also carries its own copy of Claude Code: that is the agent.
   const APP_EXE = /[\\/]Claude\.app[\\/]|[\\/]AnthropicClaude[\\/]|[\\/]WindowsApps[\\/]Claude_/;
   function isApp(p) {
-    if (!p || (p.exe && /[\\/]claude-code[\\/]/i.test(p.exe))) return false;
+    if (!p || (p.exe && /[\\/]claude-code[^\\/]*[\\/]/i.test(p.exe))) return false;
     if (p.exe && APP_EXE.test(p.exe)) return true;
     return /^Claude Helper\b/.test(p.name || '') || (!p.exe && p.name === 'Claude') || /^claude-desktop$/.test(p.name || '');
   }
   // everyday programs that aren't anyone's child process here, for captures that name a program but not what started it
-  const DESKTOP = /^(firefox|chrome|google chrome|chromium|brave|msedge|safari|opera|vivaldi|thunderbird|slack|discord|spotify|steam|zoom|teams|signal|telegram|dropbox|onedrive|systemd|networkmanager|avahi|chronyd|ntpd|snapd|packagekit|cupsd|svchost|tailscaled|dockerd|containerd|mDNSResponder|trustd|apsd|nsurlsessiond|rapportd)/i;
+  const DESKTOP = /^(firefox|chrome|google chrome|chromium|brave|msedge|safari|opera|vivaldi|thunderbird|slack|discord|spotify|steam|zoom|teams|signal|telegram|dropbox|onedrive|systemd|networkmanager|avahi|chronyd|ntpd|snapd|packagekit|cupsd|svchost|tailscaled|dockerd|containerd|mDNSResponder|trustd|apsd|nsurlsessiond|rapportd|identityservices|searchparty|sharingd|cloudd|netbiosd|syspolicyd)/i;
 
   // ---------- hosts ----------
   const SHARED = /(^|\.)(github\.io|githubusercontent\.com|gitlab\.io|amazonaws\.com|cloudfront\.net|azurewebsites\.net|blob\.core\.windows\.net|azureedge\.net|herokuapp\.com|vercel\.app|netlify\.app|pages\.dev|workers\.dev|r2\.dev|web\.app|firebaseapp\.com|appspot\.com|run\.app|googleapis\.com|googleusercontent\.com|ngrok\.io|ngrok-free\.app|trycloudflare\.com|onrender\.com|fly\.dev|replit\.app|repl\.co|glitch\.me|surge\.sh|sslip\.io|nip\.io|duckdns\.org|pipedream\.net|akamaized\.net|akamaihd\.net|fastly\.net)$/i;
