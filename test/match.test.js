@@ -160,3 +160,18 @@ test('a deep family tree is followed past the four parents RustNet gives', () =>
   assert.equal(f.proc.chain.map((x) => x.name).join(), 'sh,node,sh,node,npm,zsh,claude,launchd'); assert.equal(f.proc.chain[0].exe, '/x/8');
   assert.equal(one(f, calls).label, 'unexplained');
 });
+test('open storage is not the AI provider', () => {
+  const call = [bash(10, 14, 'npm rebuild puppeteer')], tags = (c) => c.tags.map((t) => t.tag);
+  const c = one(conn(11, 'storage.googleapis.com', kid('node')), call);
+  assert.deepEqual([c.label, c.score, tags(c)], ['unexplained', 15, ['unexplained']]);
+  assert.equal(one(conn(11, 'storage.googleapis.com', CL), []).how, 'provider', 'the agent fetching its own update is still expected');
+  assert.ok(tags(one(conn(11, 'api.anthropic.com', kid('node')), call)).includes('provider-by-another-program'));
+});
+test('names macOS cuts short are made whole', () => {
+  const { readRecord } = require('../src/owners.js');
+  const at = { protocol: 'TCP', local_addr: '10.0.0.1:1', remote_addr: '203.0.113.1:443', first_seen: '2026-01-01T00:00:00Z', last_seen: '2026-01-01T00:00:01Z', pid: 5 };
+  const name = (process_name, process_executable) => readRecord({ ...at, process_name, process_executable }).proc.name;
+  assert.equal(name('Google Chrome fo', '/x/Google Chrome for Testing Helper.app/Contents/MacOS/Google Chrome for Testing Helper'), 'Google Chrome for Testing Helper');
+  assert.equal(name('Brave Browser He', '/x/Brave Browser Helper (Renderer)'), 'Brave Browser Helper');
+  assert.equal(name('curl', '/usr/bin/curlish'), 'curl'); assert.equal(name('git-remote-http', '/x/something-else'), 'git-remote-http');
+});

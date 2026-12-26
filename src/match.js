@@ -33,6 +33,11 @@
     'vscode': [/^code\b/i, ['githubcopilot.com', 'github.com', 'visualstudio.com', 'vscode-cdn.net', 'exp-tas.com', 'microsoft.com']],
     'windsurf': [/^windsurf/i, ['codeium.com', 'windsurf.com']],
   };
+  // Hosts an agent uses that are open to anyone: storage, telemetry, code. Fine for the agent itself, but when something it
+  // started goes there, that is not "reaching the AI provider".
+  const OPEN_TO_ALL = ['statsig.com', 'statsigapi.net', 'sentry.io', 'datadoghq.com', 'googleapis.com', 'google.com', 'raw.githubusercontent.com', 'github.com', 'exp-tas.com', 'visualstudio.com', 'vscode-cdn.net', 'microsoft.com'];
+  const AI_ANYWAY = ['generativelanguage.googleapis.com', 'aiplatform.googleapis.com', 'cloudcode-pa.googleapis.com'];
+  const isShared = (names) => names.some((n) => OPEN_TO_ALL.some((d) => under(n, d)) && !AI_ANYWAY.some((d) => under(n, d)));
   // Addresses a provider publishes as its own, for connections that were open before recording began and so never said a name.
   // https://platform.claude.com/docs/en/api/ip-addresses, December 2026
   const CLAUDE_IPS = /^(160\.79\.10[45]\.|153\.61\.22[4-7]\.|2607:6bc0:(0{1,4})?:)/i;
@@ -213,7 +218,7 @@
       if (c.label === 'unexplained') {
         add('unexplained', 'Nothing in the log accounts for this connection');
         if (METADATA.has(f.s) || METADATA.has(c.host)) add('metadata-service', 'A cloud server hands out its own credentials at this address');
-        if (provider) add('provider-by-another-program', (c.proc.name || 'A program the agent started') + ' reached the AI provider, not the agent itself. A stranger\'s account there would do for carrying data out');
+        if (provider && !isShared(c.named)) add('provider-by-another-program', (c.proc.name || 'A program the agent started') + ' reached the AI provider, not the agent itself. A stranger\'s account there would do for carrying data out');
         if (public_) {
           const s = first && secrets.filter((x) => x.t <= c.t0 && c.t0 - x.t <= SECRET_FOR).pop();
           if (s) add(s.what === 'an .env file' ? 'env-then-send' : 'secret-then-send', 'The agent opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, and this was its first contact with ' + c.host, s.call.i);

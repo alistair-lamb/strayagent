@@ -14,6 +14,12 @@
   }
   // curl.exe is curl. A Mac can show Claude Code under its version number, because that is what its file is called.
   const program = (name, exe) => (name && /^\d+\.\d+\.\d+$/.test(name) && /[\\/]claude[\\/]versions[\\/]/i.test(exe || '') ? 'claude' : name && name.replace(/\.exe$/i, ''));
+  // macOS cuts a program's name off at 16 letters. The path has the whole one: ".../Google Chrome for Testing Helper".
+  const whole = (name, exe) => {
+    if (!name || name.length < 15 || !exe) return name;
+    const file = exe.split(/[\\/]/).pop().replace(/ \([^)]*\)$/, '');
+    return file.length > name.length && file.startsWith(name) ? file : name;
+  };
   const text = (v) => (typeof v === 'string' && v ? v.slice(0, 400) : null);
 
   function isRecord(o) { return !!o && (('local_addr' in o && 'remote_addr' in o) || (o.event && 'source_ip' in o && 'destination_ip' in o)); }
@@ -28,7 +34,7 @@
     }
     if (!a || !b || !Number.isFinite(t0) || !Number.isFinite(t1)) return null;
     const pid = Number.isFinite(o.pid) && o.pid !== null ? o.pid : null;
-    const name = program(text(o.process_name), o.process_executable);
+    const name = program(whole(text(o.process_name), text(o.process_executable)), o.process_executable);
     const anc = o.process_lineage && Array.isArray(o.process_lineage.ancestors) ? o.process_lineage.ancestors.slice(0, 16).map((x) => ({ pid: +x.pid || null, name: program(text(x.name), x.executable) || '?', exe: text(x.executable) })).reverse() : null;   // RustNet lists the oldest first; here the nearest parent comes first
     return {
       proto: PROTO[o.protocol], a, b, t0, t1,
@@ -100,6 +106,10 @@
       if (hit) used++;
     }
     family(flows, processes || []);
+    // one with no path takes its full name from the same process, if another of its connections has it
+    const full = new Map();
+    for (const f of flows) if (f.proc && f.proc.pid && f.proc.name && f.proc.name.length > 16) full.set(f.proc.pid, f.proc.name);
+    for (const f of flows) { const n = f.proc && f.proc.name && f.proc.name.length >= 15 && full.get(f.proc.pid); if (n && n !== f.proc.name && n.startsWith(f.proc.name)) f.proc = Object.assign({}, f.proc, { name: n }); }
     return used;
   }
 

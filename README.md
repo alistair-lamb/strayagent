@@ -8,7 +8,7 @@ It's one HTML file that runs offline in your browser. Every connection gets trac
 
 It opens with a made-up session with several attacks planted in it, so you can look around first. Press play (or space) to watch a session happen in order.
 
-> **0.1.0-rc.8, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac four times. Not yet run on Windows. See [what's been tested](#what-has-and-hasnt-been-tested).
+> **0.1.0-rc.9, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac four times. Not yet run on Windows. See [what's been tested](#what-has-and-hasnt-been-tested).
 
 ## Record a session
 
@@ -136,6 +136,8 @@ cd collector && go test ./...
 - The collector on Linux with real RustNet: as root, through `sudo`, and stopped by Enter, by Ctrl+C, by a timer and by its terminal closing.
 
 - A planted test on a real Mac: the agent read a fake SSH key, then ran a script that quietly contacted a site. rc.6 missed it, because `curl` finished before RustNet could see what started it. The collector now keeps its own list of what started what. The same test on the same Mac then scored 60. Real recordings of the bait on Linux score 60 when the program is named and 30 when it isn't.
+
+- A real `npm install puppeteer` on a Mac, with 15 connections to the npm registry matched. Its install script then downloaded 324 MB from Google's storage, which the page pointed out as unexplained (score 15): the log only says `npm rebuild`.
 
 **Not tested**
 - The collector's list of processes on Windows (it works on Linux and a Mac)

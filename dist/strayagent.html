@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>strayagent</title>
-<meta name="version" content="0.1.0-rc.8">
+<meta name="version" content="0.1.0-rc.9">
 <style>
 :root{color-scheme:light dark;
   --bg:light-dark(#f4f5f7,#0e1014);--panel:light-dark(#ffffff,#15181e);--raise:light-dark(#eef0f3,#1c2027);
@@ -2010,6 +2010,12 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   }
   // curl.exe is curl. A Mac can show Claude Code under its version number, because that is what its file is called.
   const program = (name, exe) => (name && /^\d+\.\d+\.\d+$/.test(name) && /[\\/]claude[\\/]versions[\\/]/i.test(exe || '') ? 'claude' : name && name.replace(/\.exe$/i, ''));
+  // macOS cuts a program's name off at 16 letters. The path has the whole one: ".../Google Chrome for Testing Helper".
+  const whole = (name, exe) => {
+    if (!name || name.length < 15 || !exe) return name;
+    const file = exe.split(/[\\/]/).pop().replace(/ \([^)]*\)$/, '');
+    return file.length > name.length && file.startsWith(name) ? file : name;
+  };
   const text = (v) => (typeof v === 'string' && v ? v.slice(0, 400) : null);
 
   function isRecord(o) { return !!o && (('local_addr' in o && 'remote_addr' in o) || (o.event && 'source_ip' in o && 'destination_ip' in o)); }
@@ -2024,7 +2030,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     }
     if (!a || !b || !Number.isFinite(t0) || !Number.isFinite(t1)) return null;
     const pid = Number.isFinite(o.pid) && o.pid !== null ? o.pid : null;
-    const name = program(text(o.process_name), o.process_executable);
+    const name = program(whole(text(o.process_name), text(o.process_executable)), o.process_executable);
     const anc = o.process_lineage && Array.isArray(o.process_lineage.ancestors) ? o.process_lineage.ancestors.slice(0, 16).map((x) => ({ pid: +x.pid || null, name: program(text(x.name), x.executable) || '?', exe: text(x.executable) })).reverse() : null;   // RustNet lists the oldest first; here the nearest parent comes first
     return {
       proto: PROTO[o.protocol], a, b, t0, t1,
@@ -2096,6 +2102,10 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       if (hit) used++;
     }
     family(flows, processes || []);
+    // one with no path takes its full name from the same process, if another of its connections has it
+    const full = new Map();
+    for (const f of flows) if (f.proc && f.proc.pid && f.proc.name && f.proc.name.length > 16) full.set(f.proc.pid, f.proc.name);
+    for (const f of flows) { const n = f.proc && f.proc.name && f.proc.name.length >= 15 && full.get(f.proc.pid); if (n && n !== f.proc.name && n.startsWith(f.proc.name)) f.proc = Object.assign({}, f.proc, { name: n }); }
     return used;
   }
 
@@ -2251,6 +2261,11 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     'vscode': [/^code\b/i, ['githubcopilot.com', 'github.com', 'visualstudio.com', 'vscode-cdn.net', 'exp-tas.com', 'microsoft.com']],
     'windsurf': [/^windsurf/i, ['codeium.com', 'windsurf.com']],
   };
+  // Hosts an agent uses that are open to anyone: storage, telemetry, code. Fine for the agent itself, but when something it
+  // started goes there, that is not "reaching the AI provider".
+  const OPEN_TO_ALL = ['statsig.com', 'statsigapi.net', 'sentry.io', 'datadoghq.com', 'googleapis.com', 'google.com', 'raw.githubusercontent.com', 'github.com', 'exp-tas.com', 'visualstudio.com', 'vscode-cdn.net', 'microsoft.com'];
+  const AI_ANYWAY = ['generativelanguage.googleapis.com', 'aiplatform.googleapis.com', 'cloudcode-pa.googleapis.com'];
+  const isShared = (names) => names.some((n) => OPEN_TO_ALL.some((d) => under(n, d)) && !AI_ANYWAY.some((d) => under(n, d)));
   // Addresses a provider publishes as its own, for connections that were open before recording began and so never said a name.
   // https://platform.claude.com/docs/en/api/ip-addresses, December 2026
   const CLAUDE_IPS = /^(160\.79\.10[45]\.|153\.61\.22[4-7]\.|2607:6bc0:(0{1,4})?:)/i;
@@ -2431,7 +2446,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       if (c.label === 'unexplained') {
         add('unexplained', 'Nothing in the log accounts for this connection');
         if (METADATA.has(f.s) || METADATA.has(c.host)) add('metadata-service', 'A cloud server hands out its own credentials at this address');
-        if (provider) add('provider-by-another-program', (c.proc.name || 'A program the agent started') + ' reached the AI provider, not the agent itself. A stranger\'s account there would do for carrying data out');
+        if (provider && !isShared(c.named)) add('provider-by-another-program', (c.proc.name || 'A program the agent started') + ' reached the AI provider, not the agent itself. A stranger\'s account there would do for carrying data out');
         if (public_) {
           const s = first && secrets.filter((x) => x.t <= c.t0 && c.t0 - x.t <= SECRET_FOR).pop();
           if (s) add(s.what === 'an .env file' ? 'env-then-send' : 'secret-then-send', 'The agent opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, and this was its first contact with ' + c.host, s.call.i);
