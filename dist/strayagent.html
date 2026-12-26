@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>strayagent</title>
-<meta name="version" content="0.1.0-rc.3">
+<meta name="version" content="0.1.0-rc.4">
 <style>
 :root{color-scheme:light dark;
   --bg:light-dark(#f4f5f7,#0e1014);--panel:light-dark(#ffffff,#15181e);--raise:light-dark(#eef0f3,#1c2027);
@@ -96,6 +96,9 @@ code{font-family:var(--mono);font-size:12px;background:var(--raise);padding:1px 
 #detail .s2{color:var(--muted);margin:2px 0 0}
 #detail .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 #detail .stats div{background:var(--raise);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--muted)}
+#detail .stats button{grid-column:1/-1;background:var(--raise);border:1px solid transparent;border-radius:8px;padding:8px 10px;font-size:12px;color:var(--muted);text-align:left}
+#detail .stats button:hover{border-color:var(--accent)}#detail .stats button .lnk{float:right}
+#detail .big .bar{display:block;height:4px;border-radius:2px;background:var(--c);margin-top:5px}#detail .big .row .v{color:var(--ink);font-weight:600}#detail .big .row>span:nth-child(2){padding-right:4px}
 #detail .stats b{display:block;font-size:17px;color:var(--ink);font-variant-numeric:tabular-nums}
 #detail .row{display:grid;grid-template-columns:3px minmax(0,1fr) auto;gap:10px;width:100%;text-align:left;border:0;background:none;padding:8px 6px 8px 0;border-radius:6px}
 #detail .row:hover{background:var(--raise)}
@@ -2711,6 +2714,13 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     const base = D.a.conns.filter((c) => (!w || (c.t0 <= w[1] && c.t1 >= w[0])) && (!S.test || S.test(c)));
     const counts = d3.rollup(base, (v) => v.length, (c) => c.label);
     const conns = base.filter((c) => S.show.has(c.label) || c.score >= MEDIUM);
+    V = { conns, counts, groups: grouped(conns).sort((a, b) => b.score - a.score || a.t0 - b.t0) };
+    V.byKey = new Map(V.groups.map((g) => [g.key, g]));
+    // by size, whoever made them: a label that is switched off still counts
+    V.big = grouped(base).sort((a, b) => b.up + b.down - a.up - a.down);
+    V.notSeen = D.a.notSeen.filter((x) => (!w || (x.call.t0 <= w[1] && x.call.t1 >= w[0])) && !S.test && S.show.has('matched'));
+  }
+  function grouped(conns) {
     const groups = new Map();
     for (const c of conns) {
       let g = groups.get(c.g);
@@ -2719,9 +2729,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       if (c.call) g.calls.add(c.call);
       if (c.score > g.score) { g.score = c.score; g.tags = c.tags; g.top = c; }
     }
-    V = { conns, counts, groups: Array.from(groups.values()).sort((a, b) => b.score - a.score || a.t0 - b.t0) };
-    V.byKey = new Map(V.groups.map((g) => [g.key, g]));
-    V.notSeen = D.a.notSeen.filter((x) => (!w || (x.call.t0 <= w[1] && x.call.t1 >= w[0])) && !S.test && S.show.has('matched'));
+    return Array.from(groups.values());
   }
   function render() {
     stopPlay();
@@ -2889,13 +2897,14 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   function drawPanel() {
     const el = $('#detail'), s = S.sel;
     if (!s) el.innerHTML = overviewHTML();
+    else if (s.big) el.innerHTML = '<button class="lnk back" data-act="overview">← Overview</button>' + bigHTML();
     else if (s.help) el.innerHTML = '<button class="lnk back" data-act="overview">← Overview</button>' + helpHTML();
     else el.innerHTML = '<button class="lnk back" data-act="overview">← Overview</button>' + (s.gone ? goneHTML() : s.call !== undefined ? callHTML(D.log.calls[s.call]) : s.groups.length === 1 && V.byKey.get(s.groups[0]) ? groupHTML(V.byKey.get(s.groups[0]), s.conn) : manyHTML(s));
   }
   function overviewHTML() {
     const s = D.a.summary, mine = s.conns - s.other, hot = V.groups.filter((g) => g.score > 0), n = notes();
     let h = '<h2>' + (hot.some((g) => g.score >= HIGH) ? 'Something here needs a look' : hot.length ? 'A few things to check' : 'Nothing stands out') + '</h2><p class="s2">' + (S.win || S.test ? 'In the part you\'re looking at' : 'The whole session') + '</p>';
-    h += '<div class="stats"><div><b>' + num(s.matched + s.expected) + ' of ' + num(mine) + '</b>accounted for</div><div><b>' + num(s.unexplained) + '</b>unexplained</div></div>';
+    h += '<div class="stats"><div><b>' + num(s.matched + s.expected) + ' of ' + num(mine) + '</b>accounted for</div><div><b>' + num(s.unexplained) + '</b>unexplained</div><button data-act="big" title="See what moved the most"><b>' + bytes(d3.sum(V.big, (g) => g.up + g.down)) + '</b>moved by everything on this machine <span class="lnk">Biggest first</span></button></div>';
     if (hot.length) h += '<h3>Worth a look</h3>' + hot.slice(0, 40).map(groupRow).join('');
     const sec = D.a.secrets.filter((x) => x.t > D.t0 - 600 && x.t < D.t1 && (!S.win || (x.t >= S.win[0] && x.t <= S.win[1])));
     if (sec.length) h += '<h3>Credentials the agent opened</h3>' + Array.from(new Set(sec.map((x) => x.call))).slice(0, 12).map((c) => callRow(c, esc(c.secrets[0].what))).join('');
@@ -2903,6 +2912,13 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     if (rest.length) h += '<h3>Everything else</h3>' + rest.slice(0, 60).map(groupRow).join('') + (rest.length > 60 ? '<p class="s2">and ' + num(rest.length - 60) + ' more. Filter to narrow it down.</p>' : '');
     h += '<h3>How much to trust this</h3><dl><dt>Program known</dt><dd>' + num(s.withProgram) + ' of ' + num(s.real) + ' connections</dd><dt>What started it</dt><dd>' + num(s.withChain) + ' of ' + num(s.real) + '</dd><dt>Log</dt><dd>' + esc((D.log.sessions.map((x) => x.agent).filter((x, i, a) => a.indexOf(x) === i).join(', '))) + ', ' + plural(D.log.sessions.length, 'session') + (D.log.stats.bad ? ', ' + plural(D.log.stats.bad, 'unreadable line') : '') + '</dd></dl>' + n.map((x) => '<p class="s2">' + x + '</p>').join('');
     return h;
+  }
+  // every program on the machine, not only the agent, largest first
+  function bigHTML() {
+    const all = d3.sum(V.big, (g) => g.up + g.down) || 1, list = V.big.slice(0, 50);
+    return '<h2>Biggest first</h2><p class="s2">Everything this machine sent and received' + (S.win || S.test ? ' in the part you\'re looking at' : '') + ', whichever program did it. ' + bytes(all) + ' in all.</p><div class="big">' +
+      list.map((g) => { const n = g.up + g.down, pc = n / all * 100; return row('data-big="' + esc(g.key) + '"', colour(g), esc(g.host), esc(g.program || 'Program unknown') + ' · ' + LABELS[g.label][0] + ' · ' + plural(g.conns.length, 'connection') + '<br>↑ ' + bytes(g.up) + ' ↓ ' + bytes(g.down), bytes(n), '<span class="bar" style="width:' + Math.max(1, pc).toFixed(1) + '%"></span>'); }).join('') +
+      '</div>' + (V.big.length > list.length ? '<p class="s2">and ' + num(V.big.length - list.length) + ' smaller. Filter with <code>received&gt;10M</code> or <code>sent&gt;10M</code>.</p>' : '');
   }
   function manyHTML(s) {
     const gs = s.groups.map((k) => V.byKey.get(k)).filter(Boolean).sort((a, b) => b.score - a.score || a.t0 - b.t0);
@@ -3027,9 +3043,15 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   $('#sub').addEventListener('click', (e) => { const b = e.target.closest('[data-label]'); if (!b) return; const k = b.dataset.label; if (S.show.has(k)) S.show.delete(k); else S.show.add(k); render(); });
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.menu')) $('#exportPop').classList.remove('on');
-    const b = e.target.closest('[data-act],[data-g],[data-call],[data-conn]');
+    const b = e.target.closest('[data-act],[data-big],[data-g],[data-call],[data-conn]');
     if (!b || !D) return;
     const a = b.dataset;
+    if (a.act === 'big') { select({ big: true }); return; }
+    if (a.big !== undefined) {   // it may be one that is switched off on the map
+      const g = V.big.find((x) => x.key === a.big);
+      if (g && !V.byKey.has(g.key)) { S.show.add(g.label); render(); }
+      select({ groups: [a.big] }); return;
+    }
     if (a.act === 'overview') select(null);
     else if (a.act === 'demo') openDemo();
     else if (a.act === 'hidenote') { S.noNote = D; $('#note').hidden = true; }

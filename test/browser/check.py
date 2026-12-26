@@ -43,6 +43,14 @@ with sync_playwright() as p:
     pg.keyboard.press('Escape'); wait()
     check('needs a look' in text(), 'Escape goes back')
 
+    pg.click('[data-act=big]'); wait()
+    sizes = pg.eval_on_selector_all('#detail .big .bar', 'n => n.map(x => parseFloat(x.style.width))')
+    check(len(sizes) > 10 and sizes == sorted(sizes, reverse=True), 'the biggest transfers are listed, largest first')
+    check('Other programs' in text(), 'whichever program made them')
+    pg.click('#detail .big .row:has-text("Other programs")'); wait()
+    check('Program' in text() and pg.get_attribute('[data-label=other]', 'aria-pressed') == 'true', 'opening a hidden one brings it onto the map')
+    pg.keyboard.press('Escape'); wait(); pg.click('[data-label=other]'); wait()
+
     pg.click('[data-label=other]'); wait()
     check('firefox' in names(), 'other programs can be shown')
     pg.click('[data-label=other]'); wait()

@@ -12,9 +12,15 @@
   $('#sub').addEventListener('click', (e) => { const b = e.target.closest('[data-label]'); if (!b) return; const k = b.dataset.label; if (S.show.has(k)) S.show.delete(k); else S.show.add(k); render(); });
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.menu')) $('#exportPop').classList.remove('on');
-    const b = e.target.closest('[data-act],[data-g],[data-call],[data-conn]');
+    const b = e.target.closest('[data-act],[data-big],[data-g],[data-call],[data-conn]');
     if (!b || !D) return;
     const a = b.dataset;
+    if (a.act === 'big') { select({ big: true }); return; }
+    if (a.big !== undefined) {   // it may be one that is switched off on the map
+      const g = V.big.find((x) => x.key === a.big);
+      if (g && !V.byKey.has(g.key)) { S.show.add(g.label); render(); }
+      select({ groups: [a.big] }); return;
+    }
     if (a.act === 'overview') select(null);
     else if (a.act === 'demo') openDemo();
     else if (a.act === 'hidenote') { S.noNote = D; $('#note').hidden = true; }

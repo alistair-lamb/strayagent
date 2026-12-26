@@ -10,6 +10,13 @@
     const base = D.a.conns.filter((c) => (!w || (c.t0 <= w[1] && c.t1 >= w[0])) && (!S.test || S.test(c)));
     const counts = d3.rollup(base, (v) => v.length, (c) => c.label);
     const conns = base.filter((c) => S.show.has(c.label) || c.score >= MEDIUM);
+    V = { conns, counts, groups: grouped(conns).sort((a, b) => b.score - a.score || a.t0 - b.t0) };
+    V.byKey = new Map(V.groups.map((g) => [g.key, g]));
+    // by size, whoever made them: a label that is switched off still counts
+    V.big = grouped(base).sort((a, b) => b.up + b.down - a.up - a.down);
+    V.notSeen = D.a.notSeen.filter((x) => (!w || (x.call.t0 <= w[1] && x.call.t1 >= w[0])) && !S.test && S.show.has('matched'));
+  }
+  function grouped(conns) {
     const groups = new Map();
     for (const c of conns) {
       let g = groups.get(c.g);
@@ -18,9 +25,7 @@
       if (c.call) g.calls.add(c.call);
       if (c.score > g.score) { g.score = c.score; g.tags = c.tags; g.top = c; }
     }
-    V = { conns, counts, groups: Array.from(groups.values()).sort((a, b) => b.score - a.score || a.t0 - b.t0) };
-    V.byKey = new Map(V.groups.map((g) => [g.key, g]));
-    V.notSeen = D.a.notSeen.filter((x) => (!w || (x.call.t0 <= w[1] && x.call.t1 >= w[0])) && !S.test && S.show.has('matched'));
+    return Array.from(groups.values());
   }
   function render() {
     stopPlay();

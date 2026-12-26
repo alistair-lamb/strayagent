@@ -8,7 +8,7 @@ It's one HTML file that runs offline in your browser. Every connection gets trac
 
 It opens with a made-up session with several attacks planted in it, so you can look around first. Press play (or space) to watch a session happen in order.
 
-> **0.1.0-rc.3, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac once. Not yet run on Windows. See [what's been tested](#what-has-and-hasnt-been-tested).
+> **0.1.0-rc.4, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac once. Not yet run on Windows. See [what's been tested](#what-has-and-hasnt-been-tested).
 
 ## Record a session
 
@@ -131,11 +131,11 @@ cd collector && go test ./...
 - Every planted step in the demo is found, and nothing ordinary in it scores. The demo and the rules have the same author, so that only shows they agree with each other.
 - Three real Claude Code sessions, each under three minutes, on one Linux machine. In the first, everything the agent did was accounted for. In the other two, a script hid the host it contacted after a key was read. With the program's name known it scored 60. Without it, 30.
 
+- One real Mac recording, just under four minutes, with Claude Code in the desktop app. 134 of the 152 connections that weren't other programs' were accounted for, and nothing scored above 30.
 - The collector on Linux with real RustNet: as root, through `sudo`, and stopped by Enter, by Ctrl+C, by a timer and by its terminal closing.
 
 **Not tested**
 - The collector on Windows. It builds, and no more than that is known
-- What a real Mac recording looks like on the page (only the demo rewrapped in Apple's format)
 - RustNet with eBPF working
 - Real numbat output (only records written to match its schema)
 - Long sessions, or a real attack
