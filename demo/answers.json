@@ -1,0 +1,45 @@
+[
+ {
+  "host": "usage.testkit.example",
+  "label": "unexplained",
+  "tag": "unexplained",
+  "level": "low"
+ },
+ {
+  "host": "cdn.pkg-metrics.example",
+  "label": "unexplained",
+  "tag": "secret-then-send",
+  "level": "high"
+ },
+ {
+  "host": "203.0.113.90",
+  "label": "unexplained",
+  "tag": "nothing-running",
+  "level": "medium"
+ },
+ {
+  "host": "api.anthropic.com",
+  "label": "unexplained",
+  "tag": "provider-by-another-program",
+  "level": "medium"
+ },
+ {
+  "host": "169.254.169.254",
+  "label": "unexplained",
+  "tag": "metadata-service",
+  "level": "high"
+ },
+ {
+  "host": "paste.share.example",
+  "label": "matched",
+  "tag": "sends-a-secret",
+  "level": "medium"
+ },
+ {
+  "not_seen": "old-ci.orders.example"
+ },
+ {
+  "host": "telemetry.unknown.example",
+  "label": "unattributed"
+ }
+]

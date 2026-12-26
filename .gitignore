@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+__pycache__/
+
+# real captures and agent logs stay out of the repo: they hold addresses, commands and paths
+*.pcap
+*.pcapng
+*.jsonl
+!demo/demo.pcap
+!demo/demo.pcap.connections.jsonl
+!demo/demo-session.jsonl

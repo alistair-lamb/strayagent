@@ -1,0 +1,16 @@
+{
+  "name": "strayagent",
+  "version": "0.1.0-rc.1",
+  "private": true,
+  "description": "Offline: open an AI agent's log and a packet capture together, and see which connections the log accounts for and which it doesn't.",
+  "license": "MIT",
+  "bin": { "strayagent": "tools/strayagent.mjs" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.js",
+    "test:browser": "python3 test/browser/check.py",
+    "demo": "python3 tools/make_demo.py"
+  },
+  "author": "Alistair Lamb (https://github.com/alistair-lamb)"
+}
