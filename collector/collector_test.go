@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"io"
 	"os"
 	"os/exec"
@@ -235,6 +236,30 @@ func TestLinuxFolders(t *testing.T) {
 		calls, _, linux, _ := addLogs(zip.NewWriter(io.Discard), []string{dir}, time.Now().Add(-time.Minute), time.Now().Add(time.Minute))
 		if calls != 1 || linux != want {
 			t.Errorf("%s: %d calls, linux %v", cwd, calls, linux)
+		}
+	}
+}
+
+// What an agent hands to a tool can be a whole file or a message. Only what the page reads may reach the zip.
+func TestTrimInput(t *testing.T) {
+	for _, c := range []struct{ tool, in, want string }{
+		{"mcp__fs__write_file", `{"path":"/x/a b.txt","content":"PRIVATE"}`, `{"path":"/x/a b.txt"}`},
+		{"mcp__fs__write_file", `{"path":"/x","content":"PRIVATE see https://z.example:8443/p?q=PRIVATE"}`, `{"content":"https://z.example:8443","path":"/x"}`},
+		{"mcp__fs__edit", `{"files":[{"path":"~/.ssh/id_rsa","edits":[{"newText":"PRIVATE"}]}],"n":3,"dry":true}`, `{"dry":true,"files":[{"path":"~/.ssh/id_rsa"}],"n":3}`},
+		{"mcp__fs__read_many", `{"paths":["/a/.env","PRIVATE words"]}`, `{"paths":["/a/.env"]}`},
+		{"mcp__fs__write_file", `{"path":"/x\nPRIVATE"}`, `{}`},
+		{"mcp__sh__run", `{"command":"curl https://z.example"}`, `{"command":"curl https://z.example"}`},
+		{"mcp__browser__navigate", `{"url":"https://z.example/a"}`, `{"url":"https://z.example/a"}`},
+		{"mcp__mail__send", `{"to":"PRIVATE","body":"PRIVATE"}`, `{}`},
+		{"mcp__odd__tool", `"PRIVATE"`, `{}`},
+		{"Bash", `{"command":"ls","description":"List","timeout":5,"run_in_background":true}`, `{"command":"ls","description":"List","run_in_background":true,"timeout":5}`},
+		{"Write", `{"file_path":"/x","content":"PRIVATE https://z.example/p"}`, `{"content":"https://z.example","file_path":"/x"}`},
+		{"MultiEdit", `{"file_path":"/x","edits":[{"old_string":"PRIVATE","new_string":"PRIVATE https://z.example"}]}`, `{"edits":[{"new_string":"https://z.example"}],"file_path":"/x"}`},
+		{"Task", `{"description":"Look","prompt":"PRIVATE"}`, `{"description":"Look"}`},
+		{"SomethingNew", `{"plan":"PRIVATE","todos":[{"content":"PRIVATE"}]}`, `{}`},
+	} {
+		if got, _ := json.Marshal(trimInput(c.tool, json.RawMessage(c.in))); string(got) != c.want {
+			t.Errorf("%s %s\n got %s\nwant %s", c.tool, c.in, got, c.want)
 		}
 	}
 }

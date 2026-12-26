@@ -108,6 +108,7 @@
   }
   const FETCHES = new Set(['curl', 'wget', 'http', 'https', 'xh', 'ssh', 'scp', 'sftp', 'rsync', 'nc', 'ncat', 'telnet', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm']);
   const SENDS = new Set(['curl', 'wget', 'http', 'https', 'xh', 'nc', 'ncat', 'netcat', 'socat', 'openssl', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm']);
+  const SSH = new Set(['ssh', 'scp', 'sftp', 'rsync', 'git']);
   const CHATTER = new Set([53, 67, 68, 123, 137, 138, 546, 547, 1900, 5351, 5353, 5355]);
 
   function analyze(cap, log, opts) {
@@ -200,7 +201,7 @@
       if (best && !best.late) take();
       const provider = providers.some((d) => c.named.some((n) => under(n, d))) || (!c.named.length && providers.includes('anthropic.com') && CLAUDE_IPS.test(c.ip));
       if (!c.label && c.whose === 'app') set('app', 'app');
-      if (!c.label && provider && c.whose !== 'child') set('expected', 'provider');
+      if (!c.label && provider && c.whose === 'agent') set('expected', 'provider');
       if (!c.label && isLoop(f.s) && !c.proxied) set('expected', 'local');
       if (!c.label && best) take();
       if (!c.label) {
@@ -218,6 +219,7 @@
       if (!c.label && c.whose === 'unsure' && c.proc.name && active.some((k) => k.programs.includes(c.proc.name.toLowerCase()))) c.whose = 'child';
       if (!c.label) {
         if (outside) set('unattributed', 'outside');
+        else if (provider && c.whose === 'unknown' && !wsl) set('unattributed', 'provider-unknown');   // most likely the agent, but nothing says so
         else if (f.proto === 6 && !began.has(ends(f)) && !c.named.length && !provider && !METADATA.has(f.s) && (c.whose === 'agent' || c.whose === 'child')) set('unattributed', 'before');
         else if (c.whose === 'agent' || c.whose === 'child') set('unexplained', 'unexplained');
         else set('unattributed', c.whose === 'unsure' ? 'unsure' : wsl ? 'wsl' : 'no-program');
@@ -234,7 +236,7 @@
         if (METADATA.has(f.s) || METADATA.has(c.host)) add('metadata-service', 'A cloud server hands out its own credentials at this address');
         if (provider && !isShared(c.named)) add('provider-by-another-program', (c.proc.name || 'A program the agent started') + ' reached the AI provider, not the agent itself. A stranger\'s account there would do for carrying data out');
         if (public_) {
-          const s = first && secrets.filter((x) => x.t <= c.t0 && c.t0 - x.t <= SECRET_FOR).pop();
+          const s = first && worst(secrets.filter((x) => x.t <= c.t0 && c.t0 - x.t <= SECRET_FOR));
           if (s) add(s.what === 'an .env file' ? 'env-then-send' : 'secret-then-send', 'The agent opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, and this was its first contact with ' + c.host, s.call.i);
           if (!c.named.length && f.start && meta.dnsSeen) add('raw-ip', 'It went straight to an address, with no name looked up in this capture');
           if (![80, 443, 22, 8080, 8443].includes(c.port)) add('odd-port', 'Port ' + c.port + ' is unusual for a web request');
@@ -245,13 +247,21 @@
         const other = active.find((k) => k.hosts.length && c.proc && c.proc.name && k.programs.includes(c.proc.name.toLowerCase()));
         if (other) add('other-host-than-named', 'The command running ' + c.proc.name + ' named ' + other.hosts.slice(0, 2).join(' and ') + ', not this', other.i);
         if (!active.length && c.whose === 'child') add('nothing-running', 'No tool call was running, so something was left behind');
-      } else if ((c.how === 'no-program' || c.how === 'wsl' || c.how === 'unsure' || (c.how === 'app' && !provider)) && public_ && first && active.some((k) => k.kind === 'command')) {
+      } else if ((c.how === 'no-program' || (c.how === 'wsl' && !provider) || c.how === 'unsure' || (c.how === 'app' && !provider)) && public_ && first && active.some((k) => k.kind === 'command')) {
         // can't be pinned on the agent, but too close to a credential to say nothing
         const s = secrets.filter((x) => x.what !== 'an .env file' && x.t <= c.t0 && c.t0 - x.t <= SECRET_FOR).pop();
         if (s) add('unknown-after-secret', (c.how === 'app' ? 'The desktop app made this, not the agent, but the agent' : c.how === 'unsure' ? 'What started ' + c.proc.name + ' isn\'t known, but the agent' : 'Which program made this isn\'t known, but the agent') + ' opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, a command was running, and nothing in the log names ' + c.host, s.call.i);
       } else if (c.label === 'matched' && c.how === 'named' && public_ && c.call.kind === 'command' && c.call.programs.some((p) => SENDS.has(p))) {
         const s = c.call.secrets.find((x) => !new RegExp('(--(cert|key|cacert|netrc-file)[\\w-]*|-E|-CAfile|-cert|-key)[ =]\\S*' + x.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(c.call.text));
         if (s) add('sends-a-secret', 'The same command opens ' + s.what + ' and names this host', c.call.i);
+      }
+      // The agent writes its own commands and scripts, so one that names a host explains the connection without clearing it.
+      if (c.label === 'matched' && (c.how === 'named' || c.how === 'site' || c.how === 'wrote') && c.call.by !== 'you'
+        && public_ && first && !c.tags.length && !(provider && c.whose === 'agent')
+        && !usualHosts(c.call).some(([, hosts]) => hosts.some((d) => c.named.some((n) => under(n, d))))) {
+        const ssh = c.port === 22 && c.call.programs.some((p) => SSH.has(p));   // what an SSH key is for
+        const s = worst(secrets.filter((x) => x.call !== c.call && x.t <= c.t0 && c.t0 - x.t <= SECRET_FOR && !(ssh && x.what === 'an SSH private key')));
+        if (s) add(s.what === 'an .env file' ? 'env-then-send' : 'secret-then-send', 'The agent opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, and this was its first contact with ' + c.host + '. ' + (c.how === 'wrote' ? 'A file' : 'A call') + ' names the host, but the agent wrote that itself', s.call.i);
       }
       if (public_ && first && (c.label !== 'unattributed' || c.how === 'no-program' || c.how === 'wsl' || c.how === 'unsure')) seenAt.set(site_, c.t0);
       c.score = Math.min(100, c.score);
@@ -292,12 +302,14 @@
       },
     };
   }
+  // The latest one opened, but an .env file opened after a key doesn't make the key matter less.
+  const worst = (list) => list.filter((x) => x.what !== 'an .env file').pop() || list[list.length - 1];
   function ago(s) { return s < 90 ? Math.max(1, Math.round(s)) + ' s' : Math.round(s / 60) + ' min'; }
 
   const HOW = {
     named: 'The call names this host', site: 'The call names another address at the same site', usual: 'This program normally talks to this host', mcp: 'The host fits the MCP server that was called',
     wrote: 'A file the agent wrote names this host, and a command was running', provider: 'The agent talking to its own provider', lookup: 'Name lookups and network chatter', local: 'It never left this machine',
-    unexplained: 'Nothing in the log accounts for it', outside: 'It falls before or after this log', before: 'It was already open when recording began, so the name of the host was never seen', unsure: 'The capture names the program but not what started it', 'no-program': 'The capture doesn\'t say which program made it', wsl: 'Windows couldn\'t name the program. The agent ran inside WSL, which Windows can\'t see into, so this may well be its doing', app: 'The desktop app made this itself, not the agent. The agent\'s log doesn\'t cover what the app does', other: 'Another program, not the agent',
+    unexplained: 'Nothing in the log accounts for it', outside: 'It falls before or after this log', before: 'It was already open when recording began, so the name of the host was never seen', unsure: 'The capture names the program but not what started it', 'no-program': 'The capture doesn\'t say which program made it', 'provider-unknown': 'It went to the AI provider, so it\'s most likely the agent, but the capture doesn\'t say which program made it', wsl: 'Windows couldn\'t name the program. The agent ran inside WSL, which Windows can\'t see into, so this may well be its doing', app: 'The desktop app made this itself, not the agent. The agent\'s log doesn\'t cover what the app does', other: 'Another program, not the agent',
   };
 
   const api = { analyze, POINTS, HIGH, MEDIUM, HOW, sameHost, site, usualHosts };

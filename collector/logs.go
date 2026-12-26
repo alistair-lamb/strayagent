@@ -211,29 +211,70 @@ func short(s string) string {
 
 var address = regexp.MustCompile(`(?i)\b((?:https?|wss?|ftp|ssh|git|sftp|rsync|postgres(?:ql)?|mysql|redis|mongodb(?:\+srv)?|amqps?)://)(?:[^\s/@'"<>|)\]}]*@)?(\[[0-9a-f:]+\]|[a-z0-9][a-z0-9._-]*)(:\d+)?`)
 
-// trimInput swaps text the agent wrote to a file for just the web addresses in it, which is all strayagent looks for there.
+// What the page reads as it stands. A connected tool's own "description" or "query" can be a message or a search in
+// your mail, so those two only count for the agent's built-in tools.
+var (
+	asIs      = regexp.MustCompile(`(?i)^(command|cmd|url|uri|(file_?|notebook_?)?path|file_?name|source|destination)$`)
+	asIsOwn   = regexp.MustCompile(`^(description|query|pattern)$`)
+	neverKept = regexp.MustCompile(`^(old_string|prompt)$`)
+	onePath   = regexp.MustCompile(`(?i)^(~|\.{1,2})?[/\\]\S+$|^[a-z]:[/\\]\S+$|^[a-z][a-z+]*://\S+$`)
+)
+
+// trimInput keeps the parts of a tool's input that say where it went and which files it named. Any other text can be a
+// file's contents or a message, so only the web addresses in it stay.
 func trimInput(tool string, raw json.RawMessage) any {
 	var in map[string]any
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
-	if strings.HasPrefix(tool, "mcp__") || d.Decode(&in) != nil {
-		return raw
+	if d.Decode(&in) != nil {
+		return map[string]any{}
 	}
-	for _, k := range []string{"content", "new_string", "new_source"} {
-		if s, ok := in[k].(string); ok {
-			in[k] = addresses(s)
+	own := !strings.HasPrefix(tool, "mcp__")
+	if out, ok := trimValue("", in, own).(map[string]any); ok {
+		return out
+	}
+	return map[string]any{}
+}
+
+// trimValue returns nil when nothing is left.
+func trimValue(key string, v any, own bool) any {
+	switch v := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, x := range v {
+			if neverKept.MatchString(k) {
+				continue
+			}
+			if x = trimValue(k, x, own); x != nil {
+				out[k] = x
+			}
 		}
-	}
-	if edits, ok := in["edits"].([]any); ok {
-		for i, e := range edits {
-			m, _ := e.(map[string]any)
-			s, _ := m["new_string"].(string)
-			edits[i] = map[string]any{"new_string": addresses(s)}
+		if len(out) > 0 {
+			return out
 		}
+	case []any:
+		var out []any
+		for _, x := range v {
+			if x = trimValue(key, x, own); x != nil {
+				out = append(out, x)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	case string:
+		command := strings.EqualFold(key, "command") || strings.EqualFold(key, "cmd")
+		oneLine := len(v) <= 1000 && !strings.ContainsAny(v, "\r\n")
+		if command || own && asIsOwn.MatchString(key) || oneLine && asIs.MatchString(key) || len(v) <= 300 && onePath.MatchString(v) {
+			return v
+		}
+		if a := addresses(v); a != "" {
+			return a
+		}
+	default:
+		return v // a number, true or false
 	}
-	delete(in, "old_string")
-	delete(in, "prompt")
-	return in
+	return nil
 }
 
 func addresses(s string) string {

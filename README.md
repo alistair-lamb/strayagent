@@ -8,7 +8,7 @@ It's one HTML file that runs offline in your browser. Every connection gets trac
 
 It opens with a made-up session with several attacks planted in it, so you can look around first. Press play (or space) to watch a session happen in order. Drag across the timeline to pick a time window, and play slides it along.
 
-**[Download 0.1.0](https://github.com/alistair-lamb/strayagent/releases/latest)**: the page, and the collector for macOS, Windows and Linux.
+**[Download 0.1.1](https://github.com/alistair-lamb/strayagent/releases/latest)**: the page, and the collector for macOS, Windows and Linux.
 
 > This is a first version. It has been tested on a made-up session and on short real Claude Code sessions on a Mac, on Linux and inside WSL, not on a real attack. See [what's been tested](#what-has-and-hasnt-been-tested).
 
@@ -32,7 +32,7 @@ It picks up every Claude Code session that was active, subagents included, from 
 
 **If your agent runs inside WSL,** install RustNet and run the Linux `strayagent-collect` in there too, not the Windows one. Windows sees WSL's traffic but can't tell which program made it.
 
-**What's in the file:** every connection the machine made, from every program, not only the agent's. Each one keeps its opening (up to 24 KB each way, which is where the host names are), and after that only the size and time of each packet. Name lookups are kept whole. It also has the agent's tool calls with their full command lines, and the first 300 characters of each prompt, and the name of every program that ran on the machine with what started it, but not its arguments. Tool output, replies and file contents are left out. It's private, so treat it that way. The collector sends nothing anywhere.
+**What's in the file:** every connection the machine made, from every program, not only the agent's. Each one keeps its opening (up to 24 KB each way, which is where the host names are), and after that only the size and time of each packet. Name lookups are kept whole. It also has the agent's tool calls with their full command lines, and the first 300 characters of each prompt, and the name of every program that ran on the machine with what started it, but not its arguments. Tool output, replies and the files the agent writes are left out, unless a command line has the text in it. For connected (MCP) tools, only commands, paths and web addresses are kept. It's private, so treat it that way. The collector sends nothing anywhere.
 
 While it records, the full traffic sits in a temporary folder and is only cut down when you stop, so a busy machine needs the disk space. It stops by itself at 10 GB.
 
@@ -65,11 +65,11 @@ The capture belongs to root, so you may need `sudo chown $USER agent.pcap*` firs
 
 | Label | Meaning |
 |---|---|
-| **Matched** | A tool call accounts for it. It names the host, runs a program that normally talks to it (`npm install` and the npm registry), or runs after the agent wrote a file naming it |
+| **Matched** | A tool call accounts for it. It names the host, runs a program that normally talks to it (`npm install` and the npm registry), or runs after the agent wrote a file naming it. It can still score: the agent writes its own commands and files |
 | **Expected** | The agent talking to its own provider, name lookups, or traffic that never left the machine |
 | **Unexplained** | The agent, or something it started, connected, and nothing in the log accounts for it |
 | **Desktop app** | Claude's desktop app itself, when the agent runs inside it: its window, sign-in and updates. The agent's log doesn't cover these. Anything the app *starts*, such as git or an MCP server, is still judged like the agent's own |
-| **Can't tell** | Nothing says which program made it, it falls outside the log, or it was already open when recording began and never said its host's name |
+| **Can't tell** | Nothing says which program made it (even if it went to the AI provider), it falls outside the log, or it was already open when recording began and never said its host's name |
 | **Other programs** | Your browser and everything else. Hidden until you ask |
 
 Unexplained means "look at this", not "malicious". `npm test` phoning home with usage statistics is unexplained too.
@@ -81,7 +81,7 @@ Unexplained means "look at this", not "malicious". `npm test` phoning home with 
 | Points | Reason |
 |---:|---|
 | 50 | Asks a cloud metadata address for credentials |
-| 45 | First contact with a host within 10 minutes of the agent opening a key or saved login (25 after an `.env` file) |
+| 45 | First contact with a host within 10 minutes of the agent opening a key or saved login (25 after an `.env` file), even when a command or a file the agent wrote names that host |
 | 45 | One command both opens a credential and names the host it sends to |
 | 35 | A program other than the agent reaches the AI provider, which could carry data to someone else's account |
 | 30 | Program unknown, or nobody knows what started it, but a new host right after a key was opened, while a command ran |
@@ -93,10 +93,11 @@ The points are hand-set. They haven't been measured against real attacks.
 
 ## What it can't see
 
-- **Data sent to the AI provider by the agent itself.** It looks like all its other traffic.
+- **Data sent to the AI provider by the agent itself,** or by a program the recording couldn't name. The first looks like all its other traffic. The second says "Can't tell" and doesn't score.
 - **Anything that runs on the provider's servers,** such as web search and cloud connectors.
 - **Data hidden in DNS lookups.** They're treated as background chatter.
-- **A command that names a host and sends it something it shouldn't,** unless the same command opens a credential file.
+- **A command that names a host and sends it something it shouldn't,** unless the agent opened a credential file it knows, in that command or in the 10 minutes before.
+- **A key sent somewhere the command normally goes,** such as GitHub with `git push`, or an SSH key sent over SSH.
 - **An install script that uses the package registry itself** to publish or send something. It looks like the install.
 - **Hidden host names.** Encrypted DNS and encrypted TLS names turn a match into an address nobody can explain.
 - **An agent that edits its own log.** The log is taken at its word.
@@ -134,28 +135,12 @@ cd collector && go test ./...
 
 ## What has and hasn't been tested
 
-**Tested**
-- Every planted step in the demo is found, and nothing ordinary in it scores. The demo and the rules have the same author, so that only shows they agree with each other.
-- Three real Claude Code sessions, each under three minutes, on one Linux machine. In the first, everything the agent did was accounted for. In the other two, a script hid the host it contacted after a key was read. With the program's name known it scored 60. Without it, 30.
+- **The demo:** every planted step is found, and nothing ordinary scores. The demo and the rules have the same author, so that only shows they agree with each other.
+- **Real sessions:** short Claude Code sessions on macOS, on Linux and inside WSL, up to about eight minutes each.
+- **A planted test on all three:** the agent read a fake SSH key, then ran a script that quietly contacted a site. It scores 60 when the program is named and 30 when it isn't.
+- **Not tested:** Claude Code directly on Windows, RustNet with eBPF on Linux outside WSL, real numbat output, long sessions, or a real attack.
 
-- Two real Mac recordings, three to four minutes each, with Claude Code in the desktop app. Nothing in the first scored above 30. In the second, all 20 connections the agent's commands made were matched to the right moment, nothing was unexplained, and RustNet named the program every time.
-- The collector on Linux with real RustNet: as root, through `sudo`, and stopped by Enter, by Ctrl+C, by a timer and by its terminal closing.
-
-- A planted test on a real Mac: the agent read a fake SSH key, then ran a script that quietly contacted a site. An early version missed it, because `curl` finished before RustNet could see what started it. The collector now keeps its own list of what started what. The same test on the same Mac then scored 60. Real recordings of the bait on Linux score 60 when the program is named and 30 when it isn't.
-
-- A real `npm install puppeteer` on a Mac, with 15 connections to the npm registry matched. Its install script then downloaded 324 MB from Google's storage, which the page pointed out as an install script going somewhere else (score 30). The log only says `npm rebuild`.
-
-- One Windows recording, with the agent inside WSL. The program was named for all 126 connections Windows programs made, and for none of the 24 with no Windows program behind them. That's why the collector now sends you into WSL.
-
-- The planted test again, recorded inside WSL. It first scored only 30, because in WSL RustNet gets one set of process IDs from the kernel and the collector sees another, so `curl` couldn't be tied to the agent. The page now matches the two by name, parent and time, and makes no claim when more than one program fits. The same recording scores 60.
-
-- The page in Chrome, by an automated check, and by hand in Firefox and Safari.
-
-**Not tested**
-- Claude Code running directly on Windows
-- RustNet with eBPF on Linux outside WSL
-- Real numbat output (only records written to match its schema)
-- Long sessions, or a real attack
+[docs/testing.md](docs/testing.md) has each test, what went wrong and what changed.
 
 ## Similar tools
 
