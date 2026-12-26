@@ -31,7 +31,7 @@
   });
   $('#exportBtn').addEventListener('click', () => $('#exportPop').classList.toggle('on'));
   function findings() {
-    const s = D.a.summary, out = ['strayagent: ' + (D.demo ? 'demo session' : [D.got.capture, ...D.got.logs].join(' + ')), s.calls + ' tool calls, ' + s.conns + ' connections: ' + s.matched + ' matched, ' + s.expected + ' expected, ' + s.unexplained + ' unexplained, ' + s.unattributed + ' unattributed, ' + s.other + ' from other programs.', ''];
+    const s = D.a.summary, out = ['strayagent: ' + (D.demo ? 'demo session' : [D.got.capture, ...D.got.logs].join(' + ')), s.calls + ' tool calls, ' + s.conns + ' connections: ' + s.matched + ' matched, ' + s.expected + ' expected, ' + s.unexplained + ' unexplained, ' + s.unattributed + ' unattributed, ' + (s.app ? s.app + ' from the desktop app, ' : '') + s.other + ' from other programs.', ''];
     for (const g of D.a.groups.filter((x) => x.score > 0)) { out.push('[' + g.score + '] ' + (g.program || 'unknown program') + ' -> ' + g.host + (g.host === Array.from(g.ips)[0] ? '' : ' (' + Array.from(g.ips).slice(0, 3).join(', ') + ')') + ' port ' + Array.from(g.ports).join(', ') + ', ' + plural(g.conns.length, 'connection') + ', first ' + new Date(g.t0 * 1000).toISOString() + ', sent ' + bytes(g.up)); for (const t of g.tags) out.push('  +' + t.points + ' ' + t.why); }
     return out.join('\n');
   }

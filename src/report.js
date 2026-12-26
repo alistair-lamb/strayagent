@@ -9,7 +9,7 @@
     return {
       strayagent: 'report', version: 1, files: r.got, agents: a.agents,
       log: { start: iso(s.logT0), end: iso(s.logT1), calls: s.calls }, capture: { start: iso(s.capT0), end: iso(s.capT1), connections: s.conns },
-      counts: { matched: s.matched, expected: s.expected, unexplained: s.unexplained, unattributed: s.unattributed, other: s.other },
+      counts: { matched: s.matched, expected: s.expected, unexplained: s.unexplained, unattributed: s.unattributed, app: s.app, other: s.other },
       program_known: { connections: s.withProgram, with_parents: s.withChain, of: s.real },
       connections: a.conns.map((c) => ({
         start: iso(c.t0), end: iso(c.t1), label: c.label, reason: c.how, score: c.score, tags: c.tags.map((t) => t.tag), host: c.host, ip: c.ip, port: c.port, protocol: c.proto === 6 ? 'tcp' : c.proto === 17 ? 'udp' : c.proto,

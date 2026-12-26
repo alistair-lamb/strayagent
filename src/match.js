@@ -4,6 +4,7 @@
  *   expected      the agent talking to its own provider, name lookups, or traffic that never left this machine
  *   unexplained   the agent, or something it started, made it, and nothing in the log accounts for it
  *   unattributed  nothing says which program made it, or it falls outside the log, so no claim is made
+ *   app           the desktop app the agent runs in, not the agent: its window, sign-in and updates
  *   other         another program's, not the agent's
  *
  * Unexplained means "look at this", never "malicious". Points add up the same way strayflow's do: 60 is high, 40 medium.
@@ -37,6 +38,14 @@
   const CLAUDE_IPS = /^(160\.79\.10[45]\.|153\.61\.22[4-7]\.|2607:6bc0:(0{1,4})?:)/i;
   const agentOf = (name) => (Object.hasOwn(AGENTS, name) && AGENTS[name]) || [new RegExp('^' + String(name || 'agent').replace(/[^a-z0-9]+/gi, '.?'), 'i'), []];
   const AGENT_EXE = /[\\/]claude[\\/]versions[\\/]|[\\/]@?(claude|codex|gemini|cursor-agent)[\w-]*(\.exe)?$/i;
+  // Claude's desktop app, told apart from Claude Code. They share a name (Claude, claude), so where the program sits decides
+  // when that is known, and the capital letter when it isn't. The app also carries its own copy of Claude Code: that is the agent.
+  const APP_EXE = /[\\/]Claude\.app[\\/]|[\\/]AnthropicClaude[\\/]|[\\/]WindowsApps[\\/]Claude_/;
+  function isApp(p) {
+    if (!p || (p.exe && /[\\/]claude-code[\\/]/i.test(p.exe))) return false;
+    if (p.exe && APP_EXE.test(p.exe)) return true;
+    return /^Claude Helper\b/.test(p.name || '') || (!p.exe && p.name === 'Claude') || /^claude-desktop$/.test(p.name || '');
+  }
   // everyday programs that aren't anyone's child process here, for captures that name a program but not what started it
   const DESKTOP = /^(firefox|chrome|google chrome|chromium|brave|msedge|safari|opera|vivaldi|thunderbird|slack|discord|spotify|steam|zoom|teams|signal|telegram|dropbox|onedrive|systemd|networkmanager|avahi|chronyd|ntpd|snapd|packagekit|cupsd|svchost|tailscaled|dockerd|containerd|mDNSResponder|trustd|apsd|nsurlsessiond|rapportd)/i;
 
@@ -109,6 +118,7 @@
     function whose(f) {
       const p = f.proc;
       if (!p) return 'unknown';
+      if (isApp(p)) return 'app';
       if (isAgentName(p) || (p.pid && tree.has(p.pid) && tree.get(p.pid).agent)) return 'agent';
       if (p.chain && p.chain.some(isAgentName)) return 'child';
       if (p.chain && p.whole) return 'other';
@@ -157,6 +167,7 @@
       };
       for (const k of acting) {
         if (k.t0 - EARLY > c.t1 || c.t0 > endOf(k)) continue;
+        if (c.whose === 'app' && k.kind === 'command') continue;   // the app doesn't run the agent's commands itself
         for (const h of k.hosts) {
           let m = h === c.ip ? 'exact' : null;
           if (!m) for (const n of c.named.length ? c.named : [c.ip]) m = m === 'exact' ? m : sameHost(h, n) || m;
@@ -169,6 +180,7 @@
       const take = () => { set('matched', best.how, best.k, best.detail); c.reused = best.late; };
       if (best && !best.late) take();
       const provider = providers.some((d) => c.named.some((n) => under(n, d))) || (!c.named.length && providers.includes('anthropic.com') && CLAUDE_IPS.test(c.ip));
+      if (!c.label && c.whose === 'app') set('app', 'app');
       if (!c.label && provider && c.whose !== 'child') set('expected', 'provider');
       if (!c.label && isLoop(f.s) && !c.proxied) set('expected', 'local');
       if (!c.label && best) take();
@@ -212,10 +224,10 @@
         const other = active.find((k) => k.hosts.length && c.proc && c.proc.name && k.programs.includes(c.proc.name.toLowerCase()));
         if (other) add('other-host-than-named', 'The command running ' + c.proc.name + ' named ' + other.hosts.slice(0, 2).join(' and ') + ', not this', other.i);
         if (!active.length && c.whose === 'child') add('nothing-running', 'No tool call was running, so something was left behind');
-      } else if (c.how === 'no-program' && public_ && first && active.some((k) => k.kind === 'command')) {
+      } else if ((c.how === 'no-program' || (c.how === 'app' && !provider)) && public_ && first && active.some((k) => k.kind === 'command')) {
         // can't be pinned on the agent, but too close to a credential to say nothing
         const s = secrets.filter((x) => x.what !== 'an .env file' && x.t <= c.t0 && c.t0 - x.t <= SECRET_FOR).pop();
-        if (s) add('unknown-after-secret', 'Which program made this isn\'t known, but the agent opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, a command was running, and nothing in the log names ' + c.host, s.call.i);
+        if (s) add('unknown-after-secret', (c.how === 'app' ? 'The desktop app made this, not the agent, but the agent' : 'Which program made this isn\'t known, but the agent') + ' opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, a command was running, and nothing in the log names ' + c.host, s.call.i);
       } else if (c.label === 'matched' && c.how === 'named' && public_ && c.call.kind === 'command' && c.call.programs.some((p) => SENDS.has(p))) {
         const s = c.call.secrets.find((x) => !new RegExp('(--(cert|key|cacert|netrc-file)[\\w-]*|-E|-CAfile|-cert|-key)[ =]\\S*' + x.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(c.call.text));
         if (s) add('sends-a-secret', 'The same command opens ' + s.what + ' and names this host', c.call.i);
@@ -253,7 +265,7 @@
     return {
       conns, groups: list, notSeen, secrets, agents,
       summary: {
-        calls: calls.length, conns: conns.length, matched: count('matched'), expected: count('expected'), unexplained: count('unexplained'), unattributed: count('unattributed'), other: count('other'),
+        calls: calls.length, conns: conns.length, matched: count('matched'), expected: count('expected'), unexplained: count('unexplained'), unattributed: count('unattributed'), app: count('app'), other: count('other'),
         withProgram: real.filter((c) => c.proc && (c.proc.name || c.proc.pid)).length, withChain: real.filter((c) => c.proc && c.proc.chain).length, real: real.length,
         logT0, logT1, capT0: meta.start, capT1: meta.end, overlap,
       },
@@ -264,7 +276,7 @@
   const HOW = {
     named: 'The call names this host', site: 'The call names another address at the same site', usual: 'This program normally talks to this host', mcp: 'The host fits the MCP server that was called',
     wrote: 'A file the agent wrote names this host, and a command was running', provider: 'The agent talking to its own provider', lookup: 'Name lookups and network chatter', local: 'It never left this machine',
-    unexplained: 'Nothing in the log accounts for it', outside: 'It falls before or after this log', before: 'It was already open when recording began, so the name of the host was never seen', unsure: 'The capture names the program but not what started it', 'no-program': 'The capture doesn\'t say which program made it', other: 'Another program, not the agent',
+    unexplained: 'Nothing in the log accounts for it', outside: 'It falls before or after this log', before: 'It was already open when recording began, so the name of the host was never seen', unsure: 'The capture names the program but not what started it', 'no-program': 'The capture doesn\'t say which program made it', app: 'The desktop app made this itself, not the agent. The agent\'s log doesn\'t cover what the app does', other: 'Another program, not the agent',
   };
 
   const api = { analyze, POINTS, HIGH, MEDIUM, HOW, sameHost, site, usualHosts };

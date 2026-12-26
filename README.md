@@ -8,7 +8,7 @@ It's one HTML file that runs offline in your browser. Every connection gets trac
 
 It opens with a made-up session with several attacks planted in it, so you can look around first. Press play (or space) to watch a session happen in order.
 
-> **0.1.0-rc.4, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac once. Not yet run on Windows. See [what's been tested](#what-has-and-hasnt-been-tested).
+> **0.1.0-rc.5, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac once. Not yet run on Windows. See [what's been tested](#what-has-and-hasnt-been-tested).
 
 ## Record a session
 
@@ -64,6 +64,7 @@ The capture belongs to root, so you may need `sudo chown $USER agent.pcap*` firs
 | **Matched** | A tool call accounts for it. It names the host, runs a program that normally talks to it (`npm install` and the npm registry), or runs after the agent wrote a file naming it |
 | **Expected** | The agent talking to its own provider, name lookups, or traffic that never left the machine |
 | **Unexplained** | The agent, or something it started, connected, and nothing in the log accounts for it |
+| **Desktop app** | Claude's desktop app itself, when the agent runs inside it: its window, sign-in and updates. The agent's log doesn't cover these. Anything the app *starts*, such as git or an MCP server, is still judged like the agent's own |
 | **Can't tell** | Nothing says which program made it, it falls outside the log, or it was already open when recording began and never said its host's name |
 | **Other programs** | Your browser and everything else. Hidden until you ask |
 
@@ -131,7 +132,7 @@ cd collector && go test ./...
 - Every planted step in the demo is found, and nothing ordinary in it scores. The demo and the rules have the same author, so that only shows they agree with each other.
 - Three real Claude Code sessions, each under three minutes, on one Linux machine. In the first, everything the agent did was accounted for. In the other two, a script hid the host it contacted after a key was read. With the program's name known it scored 60. Without it, 30.
 
-- One real Mac recording, just under four minutes, with Claude Code in the desktop app. 134 of the 152 connections that weren't other programs' were accounted for, and nothing scored above 30.
+- One real Mac recording, just under four minutes, with Claude Code in the desktop app. Nothing scored above 30.
 - The collector on Linux with real RustNet: as root, through `sudo`, and stopped by Enter, by Ctrl+C, by a timer and by its terminal closing.
 
 **Not tested**

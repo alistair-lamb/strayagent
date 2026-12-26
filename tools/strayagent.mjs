@@ -21,7 +21,7 @@ try {
   const a = analyze(r.cap, r.log);
   if (args.includes('--json')) { console.log(JSON.stringify(report(a, r), null, 2)); process.exit(0); }
   const s = a.summary, clock = (t) => new Date(t * 1000).toISOString().slice(11, 19);
-  console.log(`${s.calls} tool calls, ${s.conns} connections: ${s.matched} matched, ${s.expected} expected, ${s.unexplained} unexplained, ${s.unattributed} unattributed, ${s.other} from other programs`);
+  console.log(`${s.calls} tool calls, ${s.conns} connections: ${s.matched} matched, ${s.expected} expected, ${s.unexplained} unexplained, ${s.unattributed} unattributed, ${s.app} from the desktop app, ${s.other} from other programs`);
   console.log(`Program known for ${s.withProgram} of ${s.real} connections (what started it: ${s.withChain}). Log and capture overlap for ${Math.round(s.overlap)} s.`);
   const show = a.groups.filter((g) => args.includes('--all') || g.score > 0 || g.label === 'unattributed');
   for (const g of show) {

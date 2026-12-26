@@ -119,3 +119,19 @@ test('connections open before recording began', () => {
   const a = conn(11, null, kid('node'), { s: '203.0.113.7', cp: 4000 }), b = old('203.0.113.7', kid('node'), { cp: 4000, first: 500, last: 501 });
   assert.ok(run([a, b], []).conns.every((c) => c.label === 'unexplained'), 'nor does the same connection after a long quiet spell');
 });
+test('the desktop app is not the agent', () => {
+  const M = '/Applications/Claude.app/Contents/', app = (name, exe) => ({ name, pid: 5, exe, chain: [{ pid: 1, name: 'launchd' }], whole: true });
+  const helper = app('Claude Helper', M + 'Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper');
+  assert.equal(one(conn(11, 'js.hcaptcha.com', helper), []).label, 'app');
+  assert.equal(one(conn(11, 'downloads.claude.ai', app('Claude', M + 'MacOS/Claude')), []).label, 'app', 'its updates too');
+  assert.equal(one(conn(11, 'x.example', app('Claude Helper', null)), []).label, 'app', 'by name alone');
+  assert.equal(one(conn(11, 'x.example', app('claude', 'C:\\Program Files\\WindowsApps\\Claude_1.0_x64__abc\\app\\Claude.exe')), []).label, 'app', 'and on Windows');
+  for (const exe of [null, '/Users/a/.local/share/claude/versions/2.1.40', '/Users/a/Library/Application Support/Claude/claude-code/2.1.40/claude.app/Contents/MacOS/claude', 'C:\\Users\\a\\AppData\\Roaming\\Claude\\claude-code\\2.1.40\\claude.exe'])
+    assert.equal(one(conn(11, 'x.example', app('claude', exe)), []).label, 'unexplained', 'Claude Code is still the agent: ' + exe);
+  const git = { name: 'git-remote-http', pid: 9, chain: [{ pid: 5, name: 'Claude', exe: M + 'MacOS/Claude' }], whole: true };
+  assert.equal(one(conn(11, 'github.com', git), []).label, 'unexplained', 'what the app starts gets no pass');
+  assert.equal(one(conn(11, 'api.github.com', helper), [bash(10, 13, 'gh api user')]).label, 'app', 'a command does not explain the app');
+  assert.equal(one(conn(11, 'x.example', helper), [[10, 13, 'mcp__browser__navigate', { url: 'https://x.example' }]]).label, 'matched', 'but its browser can be driven by a call');
+  const after = one(conn(20, 'x.example', helper), [bash(10, 11, 'cat ~/.ssh/id_rsa'), bash(18, 30, 'sleep 9')]);
+  assert.deepEqual([after.label, after.score], ['app', 30], 'a new host right after a key was read still counts');
+});

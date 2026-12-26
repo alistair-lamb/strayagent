@@ -30,6 +30,7 @@
     matched: ['Matched', 'var(--ok)', 'A tool call accounts for it'],
     expected: ['Expected', 'var(--quiet)', 'The agent talking to its provider, name lookups, and traffic that never left this machine'],
     unattributed: ['Can\'t tell', 'var(--unsure)', 'Nothing says which program made it, or it falls outside the log'],
+    app: ['Desktop app', 'var(--app)', 'The app the agent runs in, not the agent: its window, sign-in and updates'],
     other: ['Other programs', 'var(--quiet)', 'Not the agent\'s'],
   };
   const flagged = (x) => x.label === 'unexplained' || x.score >= MEDIUM;
@@ -37,7 +38,7 @@
 
   let D = null, V = null, FILES = [];
   const P = { on: false, t: null, a: 0, b: 0, span: 1, last: 0, raf: 0 };   // playing the session back
-  const S = { tz: recall('tz') === 'local' ? 'local' : 'utc', show: new Set(['unexplained', 'matched', 'expected', 'unattributed']), query: '', test: null, win: null, sel: null, width: 'up', reveal: false, more: false };
+  const S = { tz: recall('tz') === 'local' ? 'local' : 'utc', show: new Set(['unexplained', 'matched', 'expected', 'app', 'unattributed']), query: '', test: null, win: null, sel: null, width: 'up', reveal: false, more: false };
 
   function toast(msg, ms) {
     const t = $('#toast');

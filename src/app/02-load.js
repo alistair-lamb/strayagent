@@ -57,7 +57,7 @@
       D.t0 = Math.min(s.capT0, s.overlap ? s.logT0 : s.capT0); D.t1 = Math.max(s.capT1, s.overlap ? s.logT1 : s.capT1);
       if (s.overlap && s.capT1 > s.capT0) { D.t0 = Math.max(D.t0, s.capT0 - 60); D.t1 = Math.min(D.t1, s.capT1 + 60); }
     }
-    S.show = new Set(['unexplained', 'matched', 'expected', 'unattributed']);
+    S.show = new Set(['unexplained', 'matched', 'expected', 'app', 'unattributed']);
     render();
   }
   async function openDemo() {

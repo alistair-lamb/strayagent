@@ -13,7 +13,7 @@
     else el.innerHTML = '<button class="lnk back" data-act="overview">← Overview</button>' + (s.gone ? goneHTML() : s.call !== undefined ? callHTML(D.log.calls[s.call]) : s.groups.length === 1 && V.byKey.get(s.groups[0]) ? groupHTML(V.byKey.get(s.groups[0]), s.conn) : manyHTML(s));
   }
   function overviewHTML() {
-    const s = D.a.summary, mine = s.conns - s.other, hot = V.groups.filter((g) => g.score > 0), n = notes();
+    const s = D.a.summary, mine = s.conns - s.other - s.app, hot = V.groups.filter((g) => g.score > 0), n = notes();
     let h = '<h2>' + (hot.some((g) => g.score >= HIGH) ? 'Something here needs a look' : hot.length ? 'A few things to check' : 'Nothing stands out') + '</h2><p class="s2">' + (S.win || S.test ? 'In the part you\'re looking at' : 'The whole session') + '</p>';
     h += '<div class="stats"><div><b>' + num(s.matched + s.expected) + ' of ' + num(mine) + '</b>accounted for</div><div><b>' + num(s.unexplained) + '</b>unexplained</div><button data-act="big" title="See what moved the most"><b>' + bytes(d3.sum(V.big, (g) => g.up + g.down)) + '</b>moved by everything on this machine <span class="lnk">Biggest first</span></button></div>';
     if (hot.length) h += '<h3>Worth a look</h3>' + hot.slice(0, 40).map(groupRow).join('');
@@ -49,7 +49,7 @@
     else h += '<h3>Why it\'s ' + esc(LABELS[g.label][0].toLowerCase()) + '</h3><p class="s2">' + esc(HOW[c.how]) + (c.how === 'wrote' ? ': <span class="mono">' + esc(c.detail) + '</span>' : '') + (c.reused ? '. The connection was already open' : '') + '.</p>';
     h += '<h3>Program</h3>' + chainHTML(c.proc);
     if (c.call) h += '<h3>The call</h3>' + callRow(c.call, c.t0 >= c.call.t0 ? 'connected ' + dur(Math.max(0, c.t0 - c.call.t0)) + ' in' : '');
-    else if (g.label !== 'expected' && g.label !== 'other') {
+    else if (g.label !== 'expected' && g.label !== 'other' && g.label !== 'app') {
       const near = D.log.calls.filter((k) => c.near.includes(k) || (k.t0 > c.t0 - 60 && k.t0 < c.t0 + 15)).slice(-8);
       h += '<h3>' + (c.near.length ? 'Running at the time, or just before' : 'Nothing was running. Just before it') + '</h3>' + (near.length ? near.map((k) => callRow(k, c.near.includes(k) ? 'running' : k.t0 <= c.t0 ? dur(c.t0 - k.t0) + ' before' : 'after')).join('') : '<p class="s2">No tool calls within a minute.</p>');
     }
@@ -72,5 +72,5 @@
   const helpHTML = () => '<h2>How to use this</h2><div class="help"><p>strayagent puts an AI agent\'s own log next to a capture of what the machine did, and looks for connections the log doesn\'t account for.</p>' +
     '<h3>Record a session</h3><p>1. Start RustNet before the agent does anything:</p><pre>' + RECORD + '</pre><p>2. Use the agent as usual, then press q in RustNet.</p><p>3. Open three files here: <code>agent.pcap</code>, <code>agent.pcap.connections.jsonl</code>, and the agent\'s log. Claude Code\'s newest one is:</p><pre>ls -t ~/.claude/projects/*/*.jsonl | head -1</pre><p>For Codex, Cursor and others, use numbat\'s output: <code>numbat scan --agent codex --emit all</code></p>' +
     '<h3>What the labels mean</h3><dl>' + Object.values(LABELS).map(([n, , w]) => '<dt>' + n + '</dt><dd>' + esc(w) + '</dd>').join('') + '</dl><p>Unexplained means "look at this", not "malicious".</p>' +
-    '<h3>Filter</h3><dl><dt><code>host:*.example</code></dt><dd>also ip, port, program, call, tag</dd><dt><code>is:unexplained</code></dt><dd>or matched, expected, unattributed, other, high, medium</dd><dt><code>score&gt;=40</code></dt><dd>also sent&gt;10k, received&lt;1M</dd><dt><code>!program:claude</code></dt><dd>leaves things out</dd></dl>' +
+    '<h3>Filter</h3><dl><dt><code>host:*.example</code></dt><dd>also ip, port, program, call, tag</dd><dt><code>is:unexplained</code></dt><dd>or matched, expected, app, unattributed, other, high, medium</dd><dt><code>score&gt;=40</code></dt><dd>also sent&gt;10k, received&lt;1M</dd><dt><code>!program:claude</code></dt><dd>leaves things out</dd></dl>' +
     '<h3>What it can\'t see</h3><p>Data sent to the AI provider by the agent itself looks normal. So does anything an agent does on its provider\'s servers. DNS is treated as chatter, so data hidden in lookups isn\'t caught here.</p><p><button class="lnk" data-act="demo">Open the demo</button></p><p class="s2">strayagent ' + esc((document.querySelector('meta[name=version]') || {}).content) + ' · Nothing leaves this browser.</p></div>';

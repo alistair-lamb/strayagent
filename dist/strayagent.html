@@ -6,13 +6,13 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>strayagent</title>
-<meta name="version" content="0.1.0-rc.4">
+<meta name="version" content="0.1.0-rc.5">
 <style>
 :root{color-scheme:light dark;
   --bg:light-dark(#f4f5f7,#0e1014);--panel:light-dark(#ffffff,#15181e);--raise:light-dark(#eef0f3,#1c2027);
   --line:light-dark(#dfe2e7,#262b34);--ink:light-dark(#16191d,#e9ebee);--muted:light-dark(#5b6470,#949daa);--faint:light-dark(#8b939e,#5f6774);
   --accent:light-dark(#257de0,#4a9af0);--warn:light-dark(#c4421f,#f18a59);
-  --ok:light-dark(#257de0,#4a9af0);--quiet:light-dark(#a7adb6,#4b525d);--unsure:light-dark(#7d6b9c,#a390c8);
+  --ok:light-dark(#257de0,#4a9af0);--quiet:light-dark(#a7adb6,#4b525d);--unsure:light-dark(#7d6b9c,#a390c8);--app:light-dark(#17877a,#3fb3a4);
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -2181,6 +2181,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
  *   expected      the agent talking to its own provider, name lookups, or traffic that never left this machine
  *   unexplained   the agent, or something it started, made it, and nothing in the log accounts for it
  *   unattributed  nothing says which program made it, or it falls outside the log, so no claim is made
+ *   app           the desktop app the agent runs in, not the agent: its window, sign-in and updates
  *   other         another program's, not the agent's
  *
  * Unexplained means "look at this", never "malicious". Points add up the same way strayflow's do: 60 is high, 40 medium.
@@ -2214,6 +2215,14 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   const CLAUDE_IPS = /^(160\.79\.10[45]\.|153\.61\.22[4-7]\.|2607:6bc0:(0{1,4})?:)/i;
   const agentOf = (name) => (Object.hasOwn(AGENTS, name) && AGENTS[name]) || [new RegExp('^' + String(name || 'agent').replace(/[^a-z0-9]+/gi, '.?'), 'i'), []];
   const AGENT_EXE = /[\\/]claude[\\/]versions[\\/]|[\\/]@?(claude|codex|gemini|cursor-agent)[\w-]*(\.exe)?$/i;
+  // Claude's desktop app, told apart from Claude Code. They share a name (Claude, claude), so where the program sits decides
+  // when that is known, and the capital letter when it isn't. The app also carries its own copy of Claude Code: that is the agent.
+  const APP_EXE = /[\\/]Claude\.app[\\/]|[\\/]AnthropicClaude[\\/]|[\\/]WindowsApps[\\/]Claude_/;
+  function isApp(p) {
+    if (!p || (p.exe && /[\\/]claude-code[\\/]/i.test(p.exe))) return false;
+    if (p.exe && APP_EXE.test(p.exe)) return true;
+    return /^Claude Helper\b/.test(p.name || '') || (!p.exe && p.name === 'Claude') || /^claude-desktop$/.test(p.name || '');
+  }
   // everyday programs that aren't anyone's child process here, for captures that name a program but not what started it
   const DESKTOP = /^(firefox|chrome|google chrome|chromium|brave|msedge|safari|opera|vivaldi|thunderbird|slack|discord|spotify|steam|zoom|teams|signal|telegram|dropbox|onedrive|systemd|networkmanager|avahi|chronyd|ntpd|snapd|packagekit|cupsd|svchost|tailscaled|dockerd|containerd|mDNSResponder|trustd|apsd|nsurlsessiond|rapportd)/i;
 
@@ -2286,6 +2295,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     function whose(f) {
       const p = f.proc;
       if (!p) return 'unknown';
+      if (isApp(p)) return 'app';
       if (isAgentName(p) || (p.pid && tree.has(p.pid) && tree.get(p.pid).agent)) return 'agent';
       if (p.chain && p.chain.some(isAgentName)) return 'child';
       if (p.chain && p.whole) return 'other';
@@ -2334,6 +2344,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       };
       for (const k of acting) {
         if (k.t0 - EARLY > c.t1 || c.t0 > endOf(k)) continue;
+        if (c.whose === 'app' && k.kind === 'command') continue;   // the app doesn't run the agent's commands itself
         for (const h of k.hosts) {
           let m = h === c.ip ? 'exact' : null;
           if (!m) for (const n of c.named.length ? c.named : [c.ip]) m = m === 'exact' ? m : sameHost(h, n) || m;
@@ -2346,6 +2357,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       const take = () => { set('matched', best.how, best.k, best.detail); c.reused = best.late; };
       if (best && !best.late) take();
       const provider = providers.some((d) => c.named.some((n) => under(n, d))) || (!c.named.length && providers.includes('anthropic.com') && CLAUDE_IPS.test(c.ip));
+      if (!c.label && c.whose === 'app') set('app', 'app');
       if (!c.label && provider && c.whose !== 'child') set('expected', 'provider');
       if (!c.label && isLoop(f.s) && !c.proxied) set('expected', 'local');
       if (!c.label && best) take();
@@ -2389,10 +2401,10 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
         const other = active.find((k) => k.hosts.length && c.proc && c.proc.name && k.programs.includes(c.proc.name.toLowerCase()));
         if (other) add('other-host-than-named', 'The command running ' + c.proc.name + ' named ' + other.hosts.slice(0, 2).join(' and ') + ', not this', other.i);
         if (!active.length && c.whose === 'child') add('nothing-running', 'No tool call was running, so something was left behind');
-      } else if (c.how === 'no-program' && public_ && first && active.some((k) => k.kind === 'command')) {
+      } else if ((c.how === 'no-program' || (c.how === 'app' && !provider)) && public_ && first && active.some((k) => k.kind === 'command')) {
         // can't be pinned on the agent, but too close to a credential to say nothing
         const s = secrets.filter((x) => x.what !== 'an .env file' && x.t <= c.t0 && c.t0 - x.t <= SECRET_FOR).pop();
-        if (s) add('unknown-after-secret', 'Which program made this isn\'t known, but the agent opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, a command was running, and nothing in the log names ' + c.host, s.call.i);
+        if (s) add('unknown-after-secret', (c.how === 'app' ? 'The desktop app made this, not the agent, but the agent' : 'Which program made this isn\'t known, but the agent') + ' opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, a command was running, and nothing in the log names ' + c.host, s.call.i);
       } else if (c.label === 'matched' && c.how === 'named' && public_ && c.call.kind === 'command' && c.call.programs.some((p) => SENDS.has(p))) {
         const s = c.call.secrets.find((x) => !new RegExp('(--(cert|key|cacert|netrc-file)[\\w-]*|-E|-CAfile|-cert|-key)[ =]\\S*' + x.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(c.call.text));
         if (s) add('sends-a-secret', 'The same command opens ' + s.what + ' and names this host', c.call.i);
@@ -2430,7 +2442,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     return {
       conns, groups: list, notSeen, secrets, agents,
       summary: {
-        calls: calls.length, conns: conns.length, matched: count('matched'), expected: count('expected'), unexplained: count('unexplained'), unattributed: count('unattributed'), other: count('other'),
+        calls: calls.length, conns: conns.length, matched: count('matched'), expected: count('expected'), unexplained: count('unexplained'), unattributed: count('unattributed'), app: count('app'), other: count('other'),
         withProgram: real.filter((c) => c.proc && (c.proc.name || c.proc.pid)).length, withChain: real.filter((c) => c.proc && c.proc.chain).length, real: real.length,
         logT0, logT1, capT0: meta.start, capT1: meta.end, overlap,
       },
@@ -2441,7 +2453,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   const HOW = {
     named: 'The call names this host', site: 'The call names another address at the same site', usual: 'This program normally talks to this host', mcp: 'The host fits the MCP server that was called',
     wrote: 'A file the agent wrote names this host, and a command was running', provider: 'The agent talking to its own provider', lookup: 'Name lookups and network chatter', local: 'It never left this machine',
-    unexplained: 'Nothing in the log accounts for it', outside: 'It falls before or after this log', before: 'It was already open when recording began, so the name of the host was never seen', unsure: 'The capture names the program but not what started it', 'no-program': 'The capture doesn\'t say which program made it', other: 'Another program, not the agent',
+    unexplained: 'Nothing in the log accounts for it', outside: 'It falls before or after this log', before: 'It was already open when recording began, so the name of the host was never seen', unsure: 'The capture names the program but not what started it', 'no-program': 'The capture doesn\'t say which program made it', app: 'The desktop app made this itself, not the agent. The agent\'s log doesn\'t cover what the app does', other: 'Another program, not the agent',
   };
 
   const api = { analyze, POINTS, HIGH, MEDIUM, HOW, sameHost, site, usualHosts };
@@ -2531,7 +2543,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     return {
       strayagent: 'report', version: 1, files: r.got, agents: a.agents,
       log: { start: iso(s.logT0), end: iso(s.logT1), calls: s.calls }, capture: { start: iso(s.capT0), end: iso(s.capT1), connections: s.conns },
-      counts: { matched: s.matched, expected: s.expected, unexplained: s.unexplained, unattributed: s.unattributed, other: s.other },
+      counts: { matched: s.matched, expected: s.expected, unexplained: s.unexplained, unattributed: s.unattributed, app: s.app, other: s.other },
       program_known: { connections: s.withProgram, with_parents: s.withChain, of: s.real },
       connections: a.conns.map((c) => ({
         start: iso(c.t0), end: iso(c.t1), label: c.label, reason: c.how, score: c.score, tags: c.tags.map((t) => t.tag), host: c.host, ip: c.ip, port: c.port, protocol: c.proto === 6 ? 'tcp' : c.proto === 17 ? 'udp' : c.proto,
@@ -2585,6 +2597,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     matched: ['Matched', 'var(--ok)', 'A tool call accounts for it'],
     expected: ['Expected', 'var(--quiet)', 'The agent talking to its provider, name lookups, and traffic that never left this machine'],
     unattributed: ['Can\'t tell', 'var(--unsure)', 'Nothing says which program made it, or it falls outside the log'],
+    app: ['Desktop app', 'var(--app)', 'The app the agent runs in, not the agent: its window, sign-in and updates'],
     other: ['Other programs', 'var(--quiet)', 'Not the agent\'s'],
   };
   const flagged = (x) => x.label === 'unexplained' || x.score >= MEDIUM;
@@ -2592,7 +2605,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
 
   let D = null, V = null, FILES = [];
   const P = { on: false, t: null, a: 0, b: 0, span: 1, last: 0, raf: 0 };   // playing the session back
-  const S = { tz: recall('tz') === 'local' ? 'local' : 'utc', show: new Set(['unexplained', 'matched', 'expected', 'unattributed']), query: '', test: null, win: null, sel: null, width: 'up', reveal: false, more: false };
+  const S = { tz: recall('tz') === 'local' ? 'local' : 'utc', show: new Set(['unexplained', 'matched', 'expected', 'app', 'unattributed']), query: '', test: null, win: null, sel: null, width: 'up', reveal: false, more: false };
 
   function toast(msg, ms) {
     const t = $('#toast');
@@ -2667,7 +2680,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       D.t0 = Math.min(s.capT0, s.overlap ? s.logT0 : s.capT0); D.t1 = Math.max(s.capT1, s.overlap ? s.logT1 : s.capT1);
       if (s.overlap && s.capT1 > s.capT0) { D.t0 = Math.max(D.t0, s.capT0 - 60); D.t1 = Math.min(D.t1, s.capT1 + 60); }
     }
-    S.show = new Set(['unexplained', 'matched', 'expected', 'unattributed']);
+    S.show = new Set(['unexplained', 'matched', 'expected', 'app', 'unattributed']);
     render();
   }
   async function openDemo() {
@@ -2784,7 +2797,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
       const lefts = [];
       if (g.calls.size) for (const k of g.calls) lefts.push([node('a', 'call|' + k.label + '|' + cls, { icon: k.kind === 'web' ? 'web' : k.kind === 'mcp' ? 'mcp' : 'command', name: k.label, c, hot, calls: new Set() }), k]);
       else lefts.push([g.label === 'unexplained' ? node('a', 'none', { icon: 'none', name: 'Nothing in the log', sub: 'no call accounts for these', c: 'var(--warn)', hot: true, dashed: true })
-        : g.label === 'expected' ? node('a', 'self', { icon: 'self', name: 'The agent itself', sub: 'its provider, name lookups', c }) : g.label === 'other' ? node('a', 'other', { icon: 'more', name: 'Not the agent', sub: 'other programs', c }) : node('a', 'unsure', { icon: 'none', name: 'Can\'t tell', sub: 'no claim made', c, dashed: true })]);
+        : g.label === 'expected' ? node('a', 'self', { icon: 'self', name: 'The agent itself', sub: 'its provider, name lookups', c }) : g.label === 'app' ? node('a', 'app', { icon: 'program', name: 'The desktop app', sub: 'not the agent', c }) : g.label === 'other' ? node('a', 'other', { icon: 'more', name: 'Not the agent', sub: 'other programs', c }) : node('a', 'unsure', { icon: 'none', name: 'Can\'t tell', sub: 'no claim made', c, dashed: true })]);
       for (const [n, k] of lefts) { if (k) n.calls.add(k); n.groups.add(g.key); link(n, mid, g, w / lefts.length); }
       mid.groups.add(g.key); right.groups.add(g.key);
       right.score = Math.max(right.score || 0, g.score);
@@ -2812,7 +2825,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     const width = { a: nw, b: Math.round(nw * .84), c: nw };
     const cols = { a: [], b: [], c: [] };
     for (const n of g.nodes) { n.x = x[n.col]; n.w = width[n.col]; cols[n.col].push(n); }
-    const rank = (n) => (n.hot ? 0 : n.act ? 3 : /unsure/.test(n.c) ? 1 : n.c === 'var(--ok)' ? 2 : 4);
+    const rank = (n) => (n.hot ? 0 : n.act ? 3 : /unsure/.test(n.c) ? 1 : n.c === 'var(--ok)' ? 2 : n.c === 'var(--app)' ? 5 : n.c === 'var(--quiet)' && n.icon === 'more' ? 6 : 4);
     cols.c.sort((p, q) => rank(p) - rank(q) || (q.score || 0) - (p.score || 0) || p.order - q.order);
     const near = new Map(g.nodes.map((n) => [n, []]));
     for (const l of g.links) { near.get(l.a).push(l.b); near.get(l.b).push(l.a); }
@@ -2902,7 +2915,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     else el.innerHTML = '<button class="lnk back" data-act="overview">← Overview</button>' + (s.gone ? goneHTML() : s.call !== undefined ? callHTML(D.log.calls[s.call]) : s.groups.length === 1 && V.byKey.get(s.groups[0]) ? groupHTML(V.byKey.get(s.groups[0]), s.conn) : manyHTML(s));
   }
   function overviewHTML() {
-    const s = D.a.summary, mine = s.conns - s.other, hot = V.groups.filter((g) => g.score > 0), n = notes();
+    const s = D.a.summary, mine = s.conns - s.other - s.app, hot = V.groups.filter((g) => g.score > 0), n = notes();
     let h = '<h2>' + (hot.some((g) => g.score >= HIGH) ? 'Something here needs a look' : hot.length ? 'A few things to check' : 'Nothing stands out') + '</h2><p class="s2">' + (S.win || S.test ? 'In the part you\'re looking at' : 'The whole session') + '</p>';
     h += '<div class="stats"><div><b>' + num(s.matched + s.expected) + ' of ' + num(mine) + '</b>accounted for</div><div><b>' + num(s.unexplained) + '</b>unexplained</div><button data-act="big" title="See what moved the most"><b>' + bytes(d3.sum(V.big, (g) => g.up + g.down)) + '</b>moved by everything on this machine <span class="lnk">Biggest first</span></button></div>';
     if (hot.length) h += '<h3>Worth a look</h3>' + hot.slice(0, 40).map(groupRow).join('');
@@ -2938,7 +2951,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
     else h += '<h3>Why it\'s ' + esc(LABELS[g.label][0].toLowerCase()) + '</h3><p class="s2">' + esc(HOW[c.how]) + (c.how === 'wrote' ? ': <span class="mono">' + esc(c.detail) + '</span>' : '') + (c.reused ? '. The connection was already open' : '') + '.</p>';
     h += '<h3>Program</h3>' + chainHTML(c.proc);
     if (c.call) h += '<h3>The call</h3>' + callRow(c.call, c.t0 >= c.call.t0 ? 'connected ' + dur(Math.max(0, c.t0 - c.call.t0)) + ' in' : '');
-    else if (g.label !== 'expected' && g.label !== 'other') {
+    else if (g.label !== 'expected' && g.label !== 'other' && g.label !== 'app') {
       const near = D.log.calls.filter((k) => c.near.includes(k) || (k.t0 > c.t0 - 60 && k.t0 < c.t0 + 15)).slice(-8);
       h += '<h3>' + (c.near.length ? 'Running at the time, or just before' : 'Nothing was running. Just before it') + '</h3>' + (near.length ? near.map((k) => callRow(k, c.near.includes(k) ? 'running' : k.t0 <= c.t0 ? dur(c.t0 - k.t0) + ' before' : 'after')).join('') : '<p class="s2">No tool calls within a minute.</p>');
     }
@@ -2961,7 +2974,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   const helpHTML = () => '<h2>How to use this</h2><div class="help"><p>strayagent puts an AI agent\'s own log next to a capture of what the machine did, and looks for connections the log doesn\'t account for.</p>' +
     '<h3>Record a session</h3><p>1. Start RustNet before the agent does anything:</p><pre>' + RECORD + '</pre><p>2. Use the agent as usual, then press q in RustNet.</p><p>3. Open three files here: <code>agent.pcap</code>, <code>agent.pcap.connections.jsonl</code>, and the agent\'s log. Claude Code\'s newest one is:</p><pre>ls -t ~/.claude/projects/*/*.jsonl | head -1</pre><p>For Codex, Cursor and others, use numbat\'s output: <code>numbat scan --agent codex --emit all</code></p>' +
     '<h3>What the labels mean</h3><dl>' + Object.values(LABELS).map(([n, , w]) => '<dt>' + n + '</dt><dd>' + esc(w) + '</dd>').join('') + '</dl><p>Unexplained means "look at this", not "malicious".</p>' +
-    '<h3>Filter</h3><dl><dt><code>host:*.example</code></dt><dd>also ip, port, program, call, tag</dd><dt><code>is:unexplained</code></dt><dd>or matched, expected, unattributed, other, high, medium</dd><dt><code>score&gt;=40</code></dt><dd>also sent&gt;10k, received&lt;1M</dd><dt><code>!program:claude</code></dt><dd>leaves things out</dd></dl>' +
+    '<h3>Filter</h3><dl><dt><code>host:*.example</code></dt><dd>also ip, port, program, call, tag</dd><dt><code>is:unexplained</code></dt><dd>or matched, expected, app, unattributed, other, high, medium</dd><dt><code>score&gt;=40</code></dt><dd>also sent&gt;10k, received&lt;1M</dd><dt><code>!program:claude</code></dt><dd>leaves things out</dd></dl>' +
     '<h3>What it can\'t see</h3><p>Data sent to the AI provider by the agent itself looks normal. So does anything an agent does on its provider\'s servers. DNS is treated as chatter, so data hidden in lookups isn\'t caught here.</p><p><button class="lnk" data-act="demo">Open the demo</button></p><p class="s2">strayagent ' + esc((document.querySelector('meta[name=version]') || {}).content) + ' · Nothing leaves this browser.</p></div>';
 
   /* The timeline: tool calls on top, connections below, on one clock. Drag for a time window, click a mark to open it. */
@@ -3062,7 +3075,7 @@ footer{display:grid;grid-template-columns:118px minmax(0,1fr);border-top:1px sol
   });
   $('#exportBtn').addEventListener('click', () => $('#exportPop').classList.toggle('on'));
   function findings() {
-    const s = D.a.summary, out = ['strayagent: ' + (D.demo ? 'demo session' : [D.got.capture, ...D.got.logs].join(' + ')), s.calls + ' tool calls, ' + s.conns + ' connections: ' + s.matched + ' matched, ' + s.expected + ' expected, ' + s.unexplained + ' unexplained, ' + s.unattributed + ' unattributed, ' + s.other + ' from other programs.', ''];
+    const s = D.a.summary, out = ['strayagent: ' + (D.demo ? 'demo session' : [D.got.capture, ...D.got.logs].join(' + ')), s.calls + ' tool calls, ' + s.conns + ' connections: ' + s.matched + ' matched, ' + s.expected + ' expected, ' + s.unexplained + ' unexplained, ' + s.unattributed + ' unattributed, ' + (s.app ? s.app + ' from the desktop app, ' : '') + s.other + ' from other programs.', ''];
     for (const g of D.a.groups.filter((x) => x.score > 0)) { out.push('[' + g.score + '] ' + (g.program || 'unknown program') + ' -> ' + g.host + (g.host === Array.from(g.ips)[0] ? '' : ' (' + Array.from(g.ips).slice(0, 3).join(', ') + ')') + ' port ' + Array.from(g.ports).join(', ') + ', ' + plural(g.conns.length, 'connection') + ', first ' + new Date(g.t0 * 1000).toISOString() + ', sent ' + bytes(g.up)); for (const t of g.tags) out.push('  +' + t.points + ' ' + t.why); }
     return out.join('\n');
   }

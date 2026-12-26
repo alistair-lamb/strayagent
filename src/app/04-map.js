@@ -26,7 +26,7 @@
       const lefts = [];
       if (g.calls.size) for (const k of g.calls) lefts.push([node('a', 'call|' + k.label + '|' + cls, { icon: k.kind === 'web' ? 'web' : k.kind === 'mcp' ? 'mcp' : 'command', name: k.label, c, hot, calls: new Set() }), k]);
       else lefts.push([g.label === 'unexplained' ? node('a', 'none', { icon: 'none', name: 'Nothing in the log', sub: 'no call accounts for these', c: 'var(--warn)', hot: true, dashed: true })
-        : g.label === 'expected' ? node('a', 'self', { icon: 'self', name: 'The agent itself', sub: 'its provider, name lookups', c }) : g.label === 'other' ? node('a', 'other', { icon: 'more', name: 'Not the agent', sub: 'other programs', c }) : node('a', 'unsure', { icon: 'none', name: 'Can\'t tell', sub: 'no claim made', c, dashed: true })]);
+        : g.label === 'expected' ? node('a', 'self', { icon: 'self', name: 'The agent itself', sub: 'its provider, name lookups', c }) : g.label === 'app' ? node('a', 'app', { icon: 'program', name: 'The desktop app', sub: 'not the agent', c }) : g.label === 'other' ? node('a', 'other', { icon: 'more', name: 'Not the agent', sub: 'other programs', c }) : node('a', 'unsure', { icon: 'none', name: 'Can\'t tell', sub: 'no claim made', c, dashed: true })]);
       for (const [n, k] of lefts) { if (k) n.calls.add(k); n.groups.add(g.key); link(n, mid, g, w / lefts.length); }
       mid.groups.add(g.key); right.groups.add(g.key);
       right.score = Math.max(right.score || 0, g.score);
@@ -54,7 +54,7 @@
     const width = { a: nw, b: Math.round(nw * .84), c: nw };
     const cols = { a: [], b: [], c: [] };
     for (const n of g.nodes) { n.x = x[n.col]; n.w = width[n.col]; cols[n.col].push(n); }
-    const rank = (n) => (n.hot ? 0 : n.act ? 3 : /unsure/.test(n.c) ? 1 : n.c === 'var(--ok)' ? 2 : 4);
+    const rank = (n) => (n.hot ? 0 : n.act ? 3 : /unsure/.test(n.c) ? 1 : n.c === 'var(--ok)' ? 2 : n.c === 'var(--app)' ? 5 : n.c === 'var(--quiet)' && n.icon === 'more' ? 6 : 4);
     cols.c.sort((p, q) => rank(p) - rank(q) || (q.score || 0) - (p.score || 0) || p.order - q.order);
     const near = new Map(g.nodes.map((n) => [n, []]));
     for (const l of g.links) { near.get(l.a).push(l.b); near.get(l.b).push(l.a); }
