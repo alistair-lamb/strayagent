@@ -143,6 +143,10 @@
       return 'unsure';
     }
 
+    // Recorded on Windows, but the agent worked in Linux folders: it was inside WSL, and Windows can't name a program in there.
+    const windows = flows.some((f) => f.proc && f.proc.exe && /^[a-z]:\\/i.test(f.proc.exe));
+    const wsl = windows && sessions.some((s) => s.cwd && s.cwd.startsWith('/'));
+
     // ---- calls by time
     const acting = calls.filter((c) => c.kind !== 'file' && c.kind !== 'hosted' && c.kind !== 'agent');
     const running = (t) => acting.filter((c) => c.t0 - EARLY <= t && t <= endOf(c));
@@ -216,7 +220,7 @@
         if (outside) set('unattributed', 'outside');
         else if (f.proto === 6 && !began.has(ends(f)) && !c.named.length && !provider && !METADATA.has(f.s) && (c.whose === 'agent' || c.whose === 'child')) set('unattributed', 'before');
         else if (c.whose === 'agent' || c.whose === 'child') set('unexplained', 'unexplained');
-        else set('unattributed', c.whose === 'unsure' ? 'unsure' : 'no-program');
+        else set('unattributed', c.whose === 'unsure' ? 'unsure' : wsl ? 'wsl' : 'no-program');
       }
       c.near = active;
 
@@ -241,7 +245,7 @@
         const other = active.find((k) => k.hosts.length && c.proc && c.proc.name && k.programs.includes(c.proc.name.toLowerCase()));
         if (other) add('other-host-than-named', 'The command running ' + c.proc.name + ' named ' + other.hosts.slice(0, 2).join(' and ') + ', not this', other.i);
         if (!active.length && c.whose === 'child') add('nothing-running', 'No tool call was running, so something was left behind');
-      } else if ((c.how === 'no-program' || c.how === 'unsure' || (c.how === 'app' && !provider)) && public_ && first && active.some((k) => k.kind === 'command')) {
+      } else if ((c.how === 'no-program' || c.how === 'wsl' || c.how === 'unsure' || (c.how === 'app' && !provider)) && public_ && first && active.some((k) => k.kind === 'command')) {
         // can't be pinned on the agent, but too close to a credential to say nothing
         const s = secrets.filter((x) => x.what !== 'an .env file' && x.t <= c.t0 && c.t0 - x.t <= SECRET_FOR).pop();
         if (s) add('unknown-after-secret', (c.how === 'app' ? 'The desktop app made this, not the agent, but the agent' : c.how === 'unsure' ? 'What started ' + c.proc.name + ' isn\'t known, but the agent' : 'Which program made this isn\'t known, but the agent') + ' opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, a command was running, and nothing in the log names ' + c.host, s.call.i);
@@ -249,7 +253,7 @@
         const s = c.call.secrets.find((x) => !new RegExp('(--(cert|key|cacert|netrc-file)[\\w-]*|-E|-CAfile|-cert|-key)[ =]\\S*' + x.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(c.call.text));
         if (s) add('sends-a-secret', 'The same command opens ' + s.what + ' and names this host', c.call.i);
       }
-      if (public_ && first && (c.label !== 'unattributed' || c.how === 'no-program' || c.how === 'unsure')) seenAt.set(site_, c.t0);
+      if (public_ && first && (c.label !== 'unattributed' || c.how === 'no-program' || c.how === 'wsl' || c.how === 'unsure')) seenAt.set(site_, c.t0);
       c.score = Math.min(100, c.score);
       c.level = c.score >= HIGH ? 'high' : c.score >= MEDIUM ? 'medium' : 'low';
     }
@@ -284,7 +288,7 @@
       summary: {
         calls: calls.length, conns: conns.length, matched: count('matched'), expected: count('expected'), unexplained: count('unexplained'), unattributed: count('unattributed'), app: count('app'), other: count('other'),
         withProgram: real.filter((c) => c.proc && (c.proc.name || c.proc.pid)).length, withChain: real.filter((c) => c.proc && c.proc.chain).length, real: real.length,
-        logT0, logT1, capT0: meta.start, capT1: meta.end, overlap,
+        wsl, logT0, logT1, capT0: meta.start, capT1: meta.end, overlap,
       },
     };
   }
@@ -293,7 +297,7 @@
   const HOW = {
     named: 'The call names this host', site: 'The call names another address at the same site', usual: 'This program normally talks to this host', mcp: 'The host fits the MCP server that was called',
     wrote: 'A file the agent wrote names this host, and a command was running', provider: 'The agent talking to its own provider', lookup: 'Name lookups and network chatter', local: 'It never left this machine',
-    unexplained: 'Nothing in the log accounts for it', outside: 'It falls before or after this log', before: 'It was already open when recording began, so the name of the host was never seen', unsure: 'The capture names the program but not what started it', 'no-program': 'The capture doesn\'t say which program made it', app: 'The desktop app made this itself, not the agent. The agent\'s log doesn\'t cover what the app does', other: 'Another program, not the agent',
+    unexplained: 'Nothing in the log accounts for it', outside: 'It falls before or after this log', before: 'It was already open when recording began, so the name of the host was never seen', unsure: 'The capture names the program but not what started it', 'no-program': 'The capture doesn\'t say which program made it', wsl: 'Windows couldn\'t name the program. The agent ran inside WSL, which Windows can\'t see into, so this may well be its doing', app: 'The desktop app made this itself, not the agent. The agent\'s log doesn\'t cover what the app does', other: 'Another program, not the agent',
   };
 
   const api = { analyze, POINTS, HIGH, MEDIUM, HOW, sameHost, site, usualHosts };

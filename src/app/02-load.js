@@ -82,7 +82,8 @@
     if (!s.overlap) out.push('The log and the capture don\'t cover the same time, so nothing can be matched. The log runs ' + stamp(s.logT0) + ' to ' + clock(s.logT1) + ', the capture ' + stamp(s.capT0) + ' to ' + clock(s.capT1) + '.');
     else if (bare) out.push('These files don\'t say which program made each connection, so anything the agent\'s calls don\'t name is only "Can\'t tell". Add the <code>.connections.jsonl</code> file RustNet writes beside its capture.');
     else {
-      if (s.real > 4 && s.withProgram / s.real < .7) out.push('RustNet couldn\'t name the program for ' + num(s.real - s.withProgram) + ' of ' + num(s.real) + ' connections, usually short-lived ones. It catches those when it can use eBPF, which needs root on Linux. If many are missing, try its <code>--no-sandbox</code> option.');
+      if (s.wsl) out.push('The agent ran inside WSL, and this was recorded from Windows, which can\'t see which program in WSL made a connection. ' + num(s.real - s.withProgram) + ' of ' + num(s.real) + ' connections have no program. Run the Linux <code>strayagent-collect</code> inside WSL instead.');
+      else if (s.real > 4 && s.withProgram / s.real < .7) out.push('RustNet couldn\'t name the program for ' + num(s.real - s.withProgram) + ' of ' + num(s.real) + ' connections, usually short-lived ones. It catches those when it can use eBPF, which needs root on Linux. If many are missing, try its <code>--no-sandbox</code> option.');
       if (!s.withChain) out.push('The capture names programs, but not what started them, so some can\'t be tied to the agent. The <code>.connections.jsonl</code> file from <code>--pcap-export</code> has that.');
       const early = s.logT0 - s.capT0, late = s.capT1 - s.logT1, part = Math.max(0, s.capT0 - s.logT0);
       if (part > 660) out.push('The capture starts ' + dur(part) + ' into the log. What the agent did before that isn\'t in it.');

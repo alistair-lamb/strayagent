@@ -23,6 +23,7 @@ try {
   const s = a.summary, clock = (t) => new Date(t * 1000).toISOString().slice(11, 19);
   console.log(`${s.calls} tool calls, ${s.conns} connections: ${s.matched} matched, ${s.expected} expected, ${s.unexplained} unexplained, ${s.unattributed} unattributed, ${s.app} from the desktop app, ${s.other} from other programs`);
   console.log(`Program known for ${s.withProgram} of ${s.real} connections (what started it: ${s.withChain}). Log and capture overlap for ${Math.round(s.overlap)} s.`);
+if (s.wsl) console.log('The agent ran inside WSL, and Windows can\'t name programs in there. Run the Linux strayagent-collect inside WSL instead.');
   const show = a.groups.filter((g) => args.includes('--all') || g.score > 0 || g.label === 'unattributed');
   for (const g of show) {
     console.log(`\n${String(g.score).padStart(3)}  ${g.label.padEnd(12)} ${g.program || '(program unknown)'} -> ${g.host}:${Array.from(g.ports).join(',')}  ${g.conns.length}x  sent ${g.up} received ${g.down}  ${clock(g.t0)}`);

@@ -36,8 +36,8 @@ func logFolders(more []string) []string {
 	return append(out, more...)
 }
 
-// addLogs copies what every session logged between from and to, subagents included.
-func addLogs(w *zip.Writer, folders []string, from, to time.Time) (calls, sessions int, problems []string) {
+// addLogs copies what every session logged between from and to, subagents included. linux says one worked in Linux folders.
+func addLogs(w *zip.Writer, folders []string, from, to time.Time) (calls, sessions int, linux bool, problems []string) {
 	seen := map[string]bool{}
 	ids := map[string]bool{}
 	n := 0
@@ -79,13 +79,14 @@ func addLogs(w *zip.Writer, folders []string, from, to time.Time) (calls, sessio
 			}
 			n++
 			calls += c
+			linux = linux || bytes.Contains(buf.Bytes(), []byte(`"cwd":"/`))
 			// numbered, because the real names carry the path of your project
 			if err := addBytes(w, fmt.Sprintf("agent-log-%d.jsonl", n), buf.Bytes()); err != nil {
 				problems = append(problems, err.Error())
 			}
 		}
 	}
-	return calls, len(ids), problems
+	return calls, len(ids), linux, problems
 }
 
 type message struct {

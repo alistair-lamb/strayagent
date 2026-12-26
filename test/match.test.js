@@ -196,3 +196,14 @@ test('what a package\'s install script contacts', () => {
     ['Homebrew, which downloads with curl', via('curl', ['ruby', 'bash', 'zsh']), 'brew install jq'],
   ]) assert.ok(!tags(run1(x, cmd)).includes('install-script'), why);
 });
+test('an agent inside WSL, recorded from Windows', () => {
+  const edge = { name: 'msedge', pid: 50, exe: 'C:\\Program Files\\Edge\\msedge.exe', chain: [{ pid: 1, name: 'explorer' }], whole: true };
+const go = (cwd, exe) => {
+    const calls = [[9, 10, 'cat ~/.ssh/id_rsa'], [11, 20, 'bash notes.sh']].map(([t0, t1, command], i) => Object.assign(describe('Bash', { command }), { i, id: 'c' + i, t0, t1, s0: t0, agent: 'claude-code', session: 's' }));
+    return analyze({ flows: [conn(12, 'edge.example', { ...edge, exe }), conn(13, 'evil.example', null)], names: {}, meta: { start: 0, end: 60, dnsSeen: true } }, { calls, sessions: [{ id: 's', agent: 'claude-code', t0: 0, t1: 60, cwd }] });
+  };
+  let a = go('/home/sam/app', edge.exe), c = a.conns.find((x) => x.host === 'evil.example');
+  assert.deepEqual([a.summary.wsl, c.label, c.how, c.score], [true, 'unattributed', 'wsl', 30]);
+  assert.equal(go('C:\\code\\app', edge.exe).summary.wsl, false, 'an agent on Windows itself');
+  assert.equal(go('/home/sam/app', '/usr/lib/firefox').summary.wsl, false, 'and one on Linux');
+});

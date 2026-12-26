@@ -175,7 +175,7 @@ func run(length time.Duration, out string, logs dirs, extra []string) error {
 	if err != nil {
 		return fmt.Errorf("%w\nThe recording is still in %s", err, tmp)
 	}
-	calls, sessions, problems := addLogs(w, logFolders(logs), began.Add(-lookBack), ended)
+	calls, sessions, linux, problems := addLogs(w, logFolders(logs), began.Add(-lookBack), ended)
 	about, _ := json.MarshalIndent(map[string]any{
 		"strayagent_collect": version, "rustnet": rustnetVersion, "system": runtime.GOOS + "/" + runtime.GOARCH,
 		"began": began.UTC(), "ended": ended.UTC(), "sessions": sessions, "tool_calls": calls, "stopped_early": early,
@@ -209,8 +209,11 @@ func run(length time.Duration, out string, logs dirs, extra []string) error {
 		size = st.Size()
 	}
 	fmt.Printf("%s: %.2f MB, %s, %d tool calls from %d agent sessions.\n", out, float64(size)/1e6, ended.Sub(began).Round(time.Second), calls, sessions)
+	if linux && runtime.GOOS == "windows" {
+		fmt.Println("Your agent ran inside WSL, and Windows can't see which program in there makes a connection. For a full picture, run strayagent-collect-linux-x64 inside WSL instead.")
+	}
 	if calls == 0 {
-		fmt.Println("No Claude Code tool calls were logged in that time. If its logs are somewhere else (inside WSL, or another account), say where with -logs.")
+		fmt.Println("No Claude Code tool calls were logged in that time. If your agent runs inside WSL, run the Linux strayagent-collect in there. If its logs are in another folder, say where with -logs.")
 	}
 	fmt.Println("Open it in strayagent. It holds your traffic and the agent's commands, so treat it as private.")
 	return nil

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/binary"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -219,5 +221,20 @@ func TestSlimFile(t *testing.T) {
 	defer b.Close()
 	if err := slim(a, b); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A log from Linux folders is noticed, so a recording made from Windows can say that the agent was inside WSL.
+func TestLinuxFolders(t *testing.T) {
+	for cwd, want := range map[string]bool{"/home/sam/app": true, `C:\\code\\app`: false} {
+		dir := t.TempDir()
+		line := `{"type":"assistant","timestamp":"` + time.Now().UTC().Format(time.RFC3339Nano) + `","sessionId":"s","cwd":"` + cwd + `","message":{"content":[{"type":"tool_use","id":"a","name":"Bash","input":{"command":"ls"}}]}}`
+		if err := os.WriteFile(filepath.Join(dir, "a.jsonl"), []byte(line), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		calls, _, linux, _ := addLogs(zip.NewWriter(io.Discard), []string{dir}, time.Now().Add(-time.Minute), time.Now().Add(time.Minute))
+		if calls != 1 || linux != want {
+			t.Errorf("%s: %d calls, linux %v", cwd, calls, linux)
+		}
 	}
 }
