@@ -150,3 +150,13 @@ test('a program that is over in a moment is traced by the collector\'s own list'
   const r = await open([new File([list.map((x) => JSON.stringify(x)).join('\n')], 'processes.jsonl')]);
   assert.equal(r.processes.length, list.length); assert.deepEqual(r.got.logs, []);
 });
+test('a deep family tree is followed past the four parents RustNet gives', () => {
+  const at = (s) => new Date(s * 1000).toISOString(), names = ['launchd', 'claude', 'zsh', 'npm', 'node', 'sh', 'node', 'sh', 'curl'];
+  const list = names.map((name, i) => require('../src/owners.js').readProcess({ pid: i + 1, ppid: i, name, seen: at(10), gone: at(30), strayagent_process: 1 }));
+  const f = conn(20, 'evil.example', { name: 'curl', pid: 9, ppid: 8, chain: [8, 7, 6, 5].map((pid) => ({ pid, name: names[pid - 1], exe: '/x/' + pid })), whole: false, exact: true });
+  const calls = [bash(12, 28, 'npm install')];
+  assert.equal(one({ ...f }, calls).label, 'unattributed', 'without the list, the agent is out of sight');
+  attach([f], [], list);
+  assert.equal(f.proc.chain.map((x) => x.name).join(), 'sh,node,sh,node,npm,zsh,claude,launchd'); assert.equal(f.proc.chain[0].exe, '/x/8');
+  assert.equal(one(f, calls).label, 'unexplained');
+});

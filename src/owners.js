@@ -54,10 +54,12 @@
     };
     let n = 0;
     for (const f of flows) {
-      if (!f.proc || !f.proc.pid || f.proc.chain) continue;
-      const me = find(f.proc.pid, f.first, AWAY);
+      if (!f.proc || !f.proc.pid || f.proc.whole) continue;
+      // RustNet names four parents at most, and an install script can be deeper than that: carry on from where it stopped
+      const chain = (f.proc.chain || []).slice(), known = chain.length, last = known ? chain[known - 1].pid : f.proc.pid;
+      const me = last && find(last, f.first, AWAY);
       if (!me) continue;
-      const chain = [], met = new Set([me.pid]);
+      const met = new Set([f.proc.pid].concat(chain.map((x) => x.pid)));
       let at = me, whole = false;
       while (chain.length < 16) {
         if (!at.ppid) { whole = true; break; }
@@ -66,8 +68,8 @@
         met.add(up.pid); chain.push({ pid: up.pid, name: up.name, exe: null }); at = up;
         if (up.pid === 1) { whole = true; break; }
       }
-      if (!chain.length) continue;
-      f.proc = Object.assign({}, f.proc, { name: f.proc.name || me.name, ppid: me.ppid, chain, whole });
+      if (chain.length === known && !whole) continue;
+      f.proc = Object.assign({}, f.proc, { name: f.proc.name || (known ? null : me.name), ppid: f.proc.ppid || (known ? null : me.ppid), chain, whole });
       n++;
     }
     return n;
