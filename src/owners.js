@@ -13,7 +13,8 @@
     return m ? [m[1], +m[2]] : null;
   }
   // curl.exe is curl. A Mac can show Claude Code under its version number, because that is what its file is called.
-  const program = (name, exe) => (name && /^\d+\.\d+\.\d+$/.test(name) && /[\\/]claude[\\/]versions[\\/]/i.test(exe || '') ? 'claude' : name && name.replace(/\.exe$/i, ''));
+  // So can Linux, and the desktop app adds a build number when it runs Claude Code inside WSL or over SSH.
+  const program = (name, exe) => (name && /^\d+\.\d+\.\d+(-\w+)?$/.test(name) && /[\\/]claude[\\/](versions|remote[\\/]ccd-cli)[\\/]/i.test(exe || '') ? 'claude' : name && name.replace(/\.exe$/i, ''));
   // macOS cuts a program's name off at 16 letters. The path has the whole one: ".../Google Chrome for Testing Helper".
   const whole = (name, exe) => {
     if (!name || name.length < 15 || !exe) return name;
@@ -38,6 +39,7 @@
     const anc = o.process_lineage && Array.isArray(o.process_lineage.ancestors) ? o.process_lineage.ancestors.slice(0, 16).map((x) => ({ pid: +x.pid || null, name: program(text(x.name), x.executable) || '?', exe: text(x.executable) })).reverse() : null;   // RustNet lists the oldest first; here the nearest parent comes first
     return {
       proto: PROTO[o.protocol], a, b, t0, t1,
+      raw: text(o.process_name), rawParent: anc && anc.length ? text(o.process_lineage.ancestors[anc.length - 1].name) : null, fromProc: /^procfs/.test(o.attribution_match || ''),
       proc: name || pid ? { name, pid, ppid: +o.process_ppid || null, exe: text(o.process_executable), chain: anc, whole: !!anc && !o.process_lineage.truncated, exact: !/relaxed/.test(o.attribution_match || '') } : null,
     };
   }
@@ -47,7 +49,33 @@
   const isProcess = (o) => !!o && 'strayagent_process' in o;
   function readProcess(o) {
     const t0 = when(o.seen), t1 = when(o.gone);
-    return Number.isInteger(o.pid) && Number.isFinite(t0) && Number.isFinite(t1) ? { pid: o.pid, ppid: +o.ppid || null, name: program(text(o.name)) || '?', t0, t1 } : null;
+    return Number.isInteger(o.pid) && Number.isFinite(t0) && Number.isFinite(t1) ? { pid: o.pid, ppid: +o.ppid || null, name: program(text(o.name)) || '?', raw: text(o.name), t0, t1 } : null;
+  }
+  // Inside WSL or a container, the kernel tells RustNet one process ID and everything else in there sees another. The two
+  // lists then share no IDs at all, so a program is found by its name, its parent's name and the time it connected.
+  const cut = (n) => (n || '').slice(0, 15);   // Linux keeps 15 letters
+  function translate(records, processes) {
+    const named = records.filter((r) => r.proc && r.proc.pid && r.raw && !r.fromProc), ids = new Map();
+    for (const p of processes) { if (!ids.has(p.pid)) ids.set(p.pid, []); ids.get(p.pid).push(p); }
+    const known = (r) => (ids.get(r.proc.pid) || []).some((p) => cut(p.raw) === cut(r.raw));
+    if (!processes.length || new Set(named.map((r) => r.proc.pid)).size < 2 || named.some(known)) return 0;
+    const parent = (p) => (ids.get(p.ppid) || []).find((x) => x.t0 <= p.t1 && x.t1 >= p.t0 - 1) || null;
+    const line = (p) => { const out = []; for (let x = parent(p); x && out.length < 16 && !out.includes(x); x = parent(x)) out.push(x); return out; };
+    let n = 0;
+    for (const r of named) {
+      const could = processes.filter((p) => cut(p.raw) === cut(r.raw) && p.t0 <= r.t0 + .5 && p.t1 >= r.t0 - .5 && (!r.rawParent || cut((parent(p) || {}).raw) === cut(r.rawParent)));
+      const lines = could.map(line), alike = new Set(lines.map((l) => l.map((x) => x.raw).join('|'))).size === 1;
+      // these IDs mean nothing next to the others, so none is kept unless it was found
+      const base = Object.assign({}, r.proc, { pid: null, ppid: null, chain: r.proc.chain && r.proc.chain.map((x) => Object.assign({}, x, { pid: null })) });
+      if (alike) {
+        const l = lines[0], only = could.length === 1, old = base.chain || [], top = l[l.length - 1];
+        Object.assign(base, { pid: only ? could[0].pid : null, ppid: only ? could[0].ppid : null, whole: !!top && top.pid === 1,
+          chain: l.map((x, i) => ({ pid: x.pid, name: old[i] && cut(x.raw) === cut(r.rawParent) && !i ? old[i].name : x.name, exe: old[i] && !i ? old[i].exe : null })) });
+        n++;
+      }
+      r.proc = base;
+    }
+    return n;
   }
   const AWAY = 5;   // seconds a connection may lie outside the time its process was seen: IDs get reused
   function family(flows, processes) {
@@ -85,7 +113,9 @@
   const richer = (p, q) => !q || (!!p.chain - !!q.chain || !!p.pid - !!q.pid || !!p.exe - !!q.exe || !!p.name - !!q.name) > 0;
 
   // Puts each record's program on the sessions with the same addresses and ports at the same time.
-  function attach(flows, records, processes) {
+  // versions: the agent's, from its log. A program called just that is the agent, even when nothing gives its path.
+  function attach(flows, records, processes, versions) {
+    translate(records, processes || []);
     const by = new Map();
     for (const f of flows) {
       const k = key(f.proto, [f.c, f.cp], [f.s, f.sp]);
@@ -110,6 +140,9 @@
     const full = new Map();
     for (const f of flows) if (f.proc && f.proc.pid && f.proc.name && f.proc.name.length > 16) full.set(f.proc.pid, f.proc.name);
     for (const f of flows) { const n = f.proc && f.proc.name && f.proc.name.length >= 15 && full.get(f.proc.pid); if (n && n !== f.proc.name && n.startsWith(f.proc.name)) f.proc = Object.assign({}, f.proc, { name: n }); }
+    const isAgent = (x) => !!x.name && (versions || []).some((v) => v && (x.name === v || (x.name.startsWith(v + '-') && /^\w*$/.test(x.name.slice(v.length + 1)))));
+    const rename = (x) => (isAgent(x) ? Object.assign({}, x, { name: 'claude' }) : x);
+    if (versions && versions.length) for (const f of flows) if (f.proc) f.proc = Object.assign(rename(f.proc), f.proc.chain ? { chain: f.proc.chain.map(rename) } : null);
     return used;
   }
 

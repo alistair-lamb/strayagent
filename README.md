@@ -8,7 +8,7 @@ It's one HTML file that runs offline in your browser. Every connection gets trac
 
 It opens with a made-up session with several attacks planted in it, so you can look around first. Press play (or space) to watch a session happen in order.
 
-> **0.1.0-rc.11, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac five times. It has recorded on Windows once, with the agent inside WSL. See [what's been tested](#what-has-and-hasnt-been-tested).
+> **0.1.0-rc.12, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac five times. It has recorded on Windows once and inside WSL once. See [what's been tested](#what-has-and-hasnt-been-tested).
 
 ## Record a session
 
@@ -145,9 +145,11 @@ cd collector && go test ./...
 
 - One Windows recording, with the agent inside WSL. The program was named for all 126 connections Windows programs made, and for none of the 24 with no Windows program behind them. That's why the collector now sends you into WSL.
 
+- The planted test again, recorded inside WSL. rc.11 scored it 30, because in WSL RustNet gets one set of process IDs from the kernel and the collector sees another, so `curl` couldn't be tied to the agent. The page now matches the two by name, parent and time, and makes no claim when more than one program fits. The same recording scores 60.
+
 **Not tested**
-- The collector inside WSL, and Claude Code running directly on Windows
-- RustNet with eBPF working
+- Claude Code running directly on Windows
+- RustNet with eBPF on Linux outside WSL
 - Real numbat output (only records written to match its schema)
 - Long sessions, or a real attack
 - Firefox and Safari

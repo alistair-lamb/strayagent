@@ -207,3 +207,30 @@ const go = (cwd, exe) => {
   assert.equal(go('C:\\code\\app', edge.exe).summary.wsl, false, 'an agent on Windows itself');
   assert.equal(go('/home/sam/app', '/usr/lib/firefox').summary.wsl, false, 'and one on Linux');
 });
+// RustNet inside WSL reports the kernel's process IDs, and the collector sees the ones WSL hands out.
+test('two sets of process IDs, as inside WSL', () => {
+  const O = require('../src/owners.js'), at = (s) => new Date(s * 1000).toISOString(), dir = '/home/sam/.claude/remote/ccd-cli/2.1.358-b4be434aadc6';
+  const list = (more) => [[1, 0, 'systemd', 0, 60], [7, 1, 'server', 0, 60], [30, 7, '2.1.358-b4be434', 0, 60], [40, 30, 'bash', 20, 22], [41, 40, 'bash', 20, 22], [42, 41, 'curl', 21, 21.1]].concat(more || [])
+    .map(([pid, ppid, name, seen, gone]) => O.readProcess({ pid, ppid, name, seen: at(seen), gone: at(gone), strayagent_process: 1 }));
+  const rec = (f, name, pid, parent, exe) => O.readRecord({ protocol: 'TCP', local_addr: f.c + ':' + f.cp, remote_addr: f.s + ':' + f.sp, first_seen: at(f.first), last_seen: at(f.last), pid, process_name: name, process_ppid: parent[1], process_executable: exe, attribution_match: 'exact-tuple', process_lineage: { truncated: true, ancestors: [{ name: parent[0], pid: parent[1] }] } });
+  const calls = [bash(10, 11, 'cat ~/x/.ssh/id_bait'), bash(20, 22, 'bash ~/x/notes.sh')];
+  const go = (l, parent) => {
+    const a = conn(5, 'api.anthropic.com', null), b = conn(21, 'example.com', null);
+    O.attach([a, b], [rec(a, '2.1.358-b4be434aadc6', 9030, ['server', 9007], dir), rec(b, 'curl', 9049, [parent || 'bash', 9048], '/usr/bin/curl')], l, ['2.1.358']);
+    return run([a, b], calls).conns;
+  };
+  let [a, c] = go(list());
+  assert.deepEqual([a.label, a.proc.name, a.whose], ['expected', 'claude', 'agent']);
+  assert.deepEqual([c.label, c.score, c.proc.pid, c.proc.chain.map((x) => x.name).join()], ['unexplained', 60, 42, 'bash,bash,claude,server,systemd']);
+  [, c] = go(list([[50, 1, 'bash', 0, 60], [51, 50, 'curl', 21, 21.1]]));
+  assert.deepEqual([c.label, c.score, c.proc.pid], ['unattributed', 30, null], 'your own curl at the same moment: no guess');
+  [, c] = go(list([[9048, 1, 'cron', 0, 60]]));
+  assert.equal(c.score, 60, 'an ID that happens to exist on both sides is not trusted');
+  [, c] = go(list(), 'fish');
+  assert.equal(c.label, 'unattributed', 'the parent has to fit too');
+});
+test('a command left in the background still explains what it does after the log ends', () => {
+  const call = Object.assign(describe('Bash', { command: 'gh run watch 5' }), { i: 0, id: 'c', t0: 10, t1: 11, s0: 10, open: true, agent: 'claude-code', session: 's' });
+  const judge = (host) => analyze({ flows: [conn(400, host, kid('gh'))], names: {}, meta: { start: 0, end: 500, dnsSeen: true } }, { calls: [call], sessions: [{ id: 's', agent: 'claude-code', t0: 0, t1: 30 }] }).conns[0];
+  assert.equal(judge('api.github.com').label, 'matched'); assert.equal(judge('evil.example').label, 'unattributed');
+});

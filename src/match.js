@@ -42,7 +42,7 @@
   // https://platform.claude.com/docs/en/api/ip-addresses, December 2026
   const CLAUDE_IPS = /^(160\.79\.10[45]\.|153\.61\.22[4-7]\.|2607:6bc0:(0{1,4})?:)/i;
   const agentOf = (name) => (Object.hasOwn(AGENTS, name) && AGENTS[name]) || [new RegExp('^' + String(name || 'agent').replace(/[^a-z0-9]+/gi, '.?'), 'i'), []];
-  const AGENT_EXE = /[\\/]claude[\\/]versions[\\/]|[\\/]@?(claude|codex|gemini|cursor-agent)[\w-]*(\.exe)?$/i;
+  const AGENT_EXE = /[\\/]\.?claude[\\/](?:versions|remote[\\/]ccd-cli)[\\/]|[\\/]@?(claude|codex|gemini|cursor-agent)[\w-]*(\.exe)?$/i;
   // Claude's desktop app, told apart from Claude Code. They share a name (Claude, claude), so where the program sits decides
   // when that is known, and the capital letter when it isn't. The app also carries its own copy of Claude Code: that is the agent.
   const APP_EXE = /[\\/]Claude\.app[\\/]|[\\/]AnthropicClaude[\\/]|[\\/]WindowsApps[\\/]Claude_/;
@@ -119,7 +119,7 @@
     const providers = family.flatMap(([, hosts]) => hosts);
     const logT0 = calls.length || sessions.length ? Math.min(...sessions.map((s) => s.t0)) : NaN;
     const logT1 = calls.length || sessions.length ? Math.max(...sessions.map((s) => s.t1)) : NaN;
-    const endOf = (c) => (c.open ? Math.max(c.t1, logT1) : c.t1) + GRACE;
+    const endOf = (c) => (c.open ? Infinity : c.t1 + GRACE);   // one left in the background can outlive the log
 
     // ---- who started what, from every connection that says
     const tree = new Map();
