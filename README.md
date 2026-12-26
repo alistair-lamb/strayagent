@@ -8,7 +8,7 @@ It's one HTML file that runs offline in your browser. Every connection gets trac
 
 It opens with a made-up session with several attacks planted in it, so you can look around first. Press play (or space) to watch a session happen in order.
 
-> **0.1.0-rc.9, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac four times. Not yet run on Windows. See [what's been tested](#what-has-and-hasnt-been-tested).
+> **0.1.0-rc.9, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac five times. Not yet run on Windows. See [what's been tested](#what-has-and-hasnt-been-tested).
 
 ## Record a session
 
