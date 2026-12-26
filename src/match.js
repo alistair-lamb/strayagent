@@ -19,7 +19,7 @@
   const POINTS = {
     'unexplained': 15, 'secret-then-send': 45, 'env-then-send': 25, 'sends-a-secret': 45, 'metadata-service': 50,
     'provider-by-another-program': 35, 'raw-ip': 20, 'other-host-than-named': 15, 'nothing-running': 15, 'mostly-upload': 15, 'odd-port': 10,
-    'unknown-after-secret': 30,
+    'unknown-after-secret': 30, 'install-script': 15,
   };
 
   // ---------- agents ----------
@@ -95,6 +95,16 @@
       if (GIT_REMOTE.test(s)) out.push(['git', GIT_HOSTS]);
     }
     return out;
+  }
+  // Installing a package can run code that came with it. The package manager itself goes to its registry; what it starts
+  // has no need to go anywhere, and that is how a poisoned package phones home. Honest ones do it too, to fetch a binary.
+  const INSTALLS = /^(npm (install|i|ci|add|update|up|upgrade|rebuild|rb|install-scripts|install-test|it)|pnpm (install|i|add|update|up|rebuild|approve-builds)|yarn( (install|add|up|upgrade|rebuild))?|bun (install|i|add|update)|pip3? install|pipx install|uv (add|sync|pip|tool)|poetry (install|add|update)|gem install|bundle( (install|update))?|composer (install|require|update)|cargo (build|install|check))$/;
+  const MANAGER = /^(npm|pnpm|yarn|bun|node|corepack|python[\d.]*|pip3?|pipx|uv|poetry|ruby|gem|bundle|php|composer|cargo)\b/i;
+  const WRAPPER = /^(-?(sh|bash|zsh|dash|fish|ksh|cmd|powershell|pwsh)|sudo|env|time|timeout|nice|disclaimer|login)$/i;
+  function byInstallScript(proc, isAgentName) {
+    if (!proc.chain || /^git\b/i.test(proc.name || '')) return false;   // git is how a manager fetches some packages itself
+    const top = proc.chain.findIndex(isAgentName), between = (top < 0 ? [] : proc.chain.slice(0, top)).filter((p) => !WRAPPER.test(p.name || ''));
+    return between.length > 0 && MANAGER.test(between[between.length - 1].name || '');   // something the manager started, not the manager
   }
   const FETCHES = new Set(['curl', 'wget', 'http', 'https', 'xh', 'ssh', 'scp', 'sftp', 'rsync', 'nc', 'ncat', 'telnet', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm']);
   const SENDS = new Set(['curl', 'wget', 'http', 'https', 'xh', 'nc', 'ncat', 'netcat', 'socat', 'openssl', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm']);
@@ -224,6 +234,8 @@
           if (s) add(s.what === 'an .env file' ? 'env-then-send' : 'secret-then-send', 'The agent opened ' + s.what + ' ' + ago(c.t0 - s.t) + ' earlier, and this was its first contact with ' + c.host, s.call.i);
           if (!c.named.length && f.start && meta.dnsSeen) add('raw-ip', 'It went straight to an address, with no name looked up in this capture');
           if (![80, 443, 22, 8080, 8443].includes(c.port)) add('odd-port', 'Port ' + c.port + ' is unusual for a web request');
+          const install = c.whose === 'child' && c.proc && byInstallScript(c.proc, isAgentName) && active.filter((k) => (k.subs || []).some((x) => INSTALLS.test(x)) && c.t0 <= (k.open ? Infinity : k.t1 + 0.5)).pop();   // running right now, the latest if several
+          if (install) add('install-script', 'Something started by "' + install.subs.find((x) => INSTALLS.test(x)) + '" went here, not to the package registry. Honest packages do this to fetch a program. Poisoned ones do it to phone home', install.i);
           if (c.up > 20000 && c.up > 3 * c.down) add('mostly-upload', 'It sent far more than it received');
         }
         const other = active.find((k) => k.hosts.length && c.proc && c.proc.name && k.programs.includes(c.proc.name.toLowerCase()));

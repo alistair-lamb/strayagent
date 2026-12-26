@@ -1,6 +1,6 @@
 {
   "name": "strayagent",
-  "version": "0.1.0-rc.9",
+  "version": "0.1.0-rc.10",
   "private": true,
   "description": "Offline: open an AI agent's log and a packet capture together, and see which connections the log accounts for and which it doesn't.",
   "license": "MIT",

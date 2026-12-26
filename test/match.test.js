@@ -175,3 +175,24 @@ test('names macOS cuts short are made whole', () => {
   assert.equal(name('Brave Browser He', '/x/Brave Browser Helper (Renderer)'), 'Brave Browser Helper');
   assert.equal(name('curl', '/usr/bin/curlish'), 'curl'); assert.equal(name('git-remote-http', '/x/something-else'), 'git-remote-http');
 });
+test('what a package\'s install script contacts', () => {
+  const up = (...names) => names.concat('claude', 'launchd').map((name, i) => ({ pid: 100 + i, name }));
+  const via = (name, chain, host) => conn(11, host || 'files.example', { name, pid: 9, chain: up(...chain), whole: true });
+  const tags = (c) => c.tags.map((t) => t.tag), run1 = (c, cmd) => one(c, [bash(10, 14, cmd)]);
+  let c = run1(via('node', ['sh', 'node', 'zsh']), 'cd x && npm rebuild puppeteer');
+  assert.deepEqual([c.score, tags(c)], [30, ['unexplained', 'install-script']]);
+  assert.ok(tags(run1(via('curl', ['sh', 'python3.12', 'bash']), 'pip install thing')).includes('install-script'));
+  assert.ok(tags(run1(via('build-script-build', ['cargo', 'zsh']), 'cargo build')).includes('install-script'));
+  const two = one(conn(15.2, 'files.example', { name: 'node', pid: 9, chain: up('sh', 'node', 'zsh'), whole: true }), [bash(10, 14.9, 'npm install-scripts approve x'), bash(15, 20, 'npm rebuild x')]);
+  assert.match(two.tags[1].why, /npm rebuild/, 'the one that is running, not the one before');
+  const later = one(conn(18, 'files.example', { name: 'chrome', pid: 9, chain: up('node', 'zsh'), whole: true }), [bash(10, 14, 'npm rebuild x'), bash(17, 20, 'node x.js')]);
+  assert.ok(!tags(later).includes('install-script'), 'something else, started after the install was over');
+  for (const [why, x, cmd] of [
+    ['the manager itself', via('node', ['zsh']), 'npm install'],
+    ['its own registry', via('node', ['sh', 'node', 'zsh'], 'registry.npmjs.org'), 'npm install'],
+    ['git, fetching a package', via('git-remote-https', ['git', 'node', 'zsh']), 'npm install'],
+    ['a program run after the install', via('node', ['zsh']), 'npm install && node x.js'],
+    ['no install running', via('node', ['sh', 'node', 'zsh']), 'npm test'],
+    ['Homebrew, which downloads with curl', via('curl', ['ruby', 'bash', 'zsh']), 'brew install jq'],
+  ]) assert.ok(!tags(run1(x, cmd)).includes('install-script'), why);
+});

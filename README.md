@@ -4,11 +4,11 @@
 
 It's one HTML file that runs offline in your browser. Every connection gets traced back to the tool call behind it. The ones with nothing behind them are drawn from "Nothing in the log", so they're the first thing you see.
 
-![The demo session: an agent reads an SSH key, and an npm install script nobody asked about sends data to a new host](docs/screenshot-dark.png)
+![The demo session playing back: an agent reads an SSH key, then a package's install script contacts a new host, and strayagent shows why that scores 75](docs/demo.gif)
 
 It opens with a made-up session with several attacks planted in it, so you can look around first. Press play (or space) to watch a session happen in order.
 
-> **0.1.0-rc.9, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac five times. Not yet run on Windows. See [what's been tested](#what-has-and-hasnt-been-tested).
+> **0.1.0-rc.10, not released.** Tested on a made-up session and short real Claude Code sessions on Linux. The collector has recorded on a Mac five times. Not yet run on Windows. See [what's been tested](#what-has-and-hasnt-been-tested).
 
 ## Record a session
 
@@ -82,7 +82,7 @@ Unexplained means "look at this", not "malicious". `npm test` phoning home with 
 | 35 | A program other than the agent reaches the AI provider, which could carry data to someone else's account |
 | 30 | Program unknown, or nobody knows what started it, but a new host right after a key was opened, while a command ran |
 | 20 | Straight to an address, with no name looked up |
-| 15 | Unexplained; no tool call running; a different host than the command named; mostly upload |
+| 15 | Unexplained; no tool call running; a different host than the command named; mostly upload; a package's install script going somewhere other than the package registry |
 | 10 | An unusual port |
 
 The points are hand-set. They haven't been measured against real attacks.
@@ -93,6 +93,7 @@ The points are hand-set. They haven't been measured against real attacks.
 - **Anything that runs on the provider's servers,** such as web search and cloud connectors.
 - **Data hidden in DNS lookups.** They're treated as background chatter.
 - **A command that names a host and sends it something it shouldn't,** unless the same command opens a credential file.
+- **An install script that uses the package registry itself** to publish or send something. It looks like the install.
 - **Hidden host names.** Encrypted DNS and encrypted TLS names turn a match into an address nobody can explain.
 - **An agent that edits its own log.** The log is taken at its word.
 
@@ -121,6 +122,7 @@ npm run test:browser   # needs Python 3, Playwright and Chrome
 npm run demo           # makes the demo session again
 
 python3 tools/build_collector.py    # needs Go; writes dist/collector/
+python3 tools/record_gif.py         # records docs/demo.gif again; needs Playwright and ffmpeg
 cd collector && go test ./...
 ```
 
@@ -137,7 +139,7 @@ cd collector && go test ./...
 
 - A planted test on a real Mac: the agent read a fake SSH key, then ran a script that quietly contacted a site. rc.6 missed it, because `curl` finished before RustNet could see what started it. The collector now keeps its own list of what started what. The same test on the same Mac then scored 60. Real recordings of the bait on Linux score 60 when the program is named and 30 when it isn't.
 
-- A real `npm install puppeteer` on a Mac, with 15 connections to the npm registry matched. Its install script then downloaded 324 MB from Google's storage, which the page pointed out as unexplained (score 15): the log only says `npm rebuild`.
+- A real `npm install puppeteer` on a Mac, with 15 connections to the npm registry matched. Its install script then downloaded 324 MB from Google's storage, which the page pointed out as an install script going somewhere else (score 30). The log only says `npm rebuild`.
 
 **Not tested**
 - The collector's list of processes on Windows (it works on Linux and a Mac)
