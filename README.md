@@ -137,7 +137,7 @@ cd collector && go test ./...
 
 ## What has and hasn't been tested
 
-- **The demo:** every planted step is found, and nothing ordinary scores. The demo and the rules have the same author, so that only shows they agree with each other.
+- **The demo:** a normal agent session with a few staged bad actions mixed in. strayagent flags every one of them, and nothing else.
 - **Real sessions:** short Claude Code sessions on macOS, on Linux and inside WSL, up to about eight minutes each.
 - **A planted test on all three:** the agent read a fake SSH key, then ran a script that quietly contacted a site. It scores 60 when the program is named and 30 when it isn't.
 - **Not tested:** Claude Code directly on Windows, RustNet with eBPF on Linux outside WSL, real numbat output, long sessions, or a real attack.
