@@ -4,6 +4,8 @@
 
 It's one HTML file that runs offline in your browser. Every connection gets traced back to the tool call behind it. The ones with nothing behind them are drawn from "Nothing in the log", so they're the first thing you see.
 
+**[Try the live demo →](https://alistair-lamb.github.io/strayagent/dist/strayagent.html)**
+
 ![The demo session playing back: an agent reads an SSH key, then a package's install script contacts a new host, and strayagent shows why that scores 75](docs/demo.gif)
 
 It opens with a made-up session with several attacks planted in it, so you can look around first. Press play (or space) to watch a session happen in order. Drag across the timeline to pick a time window, and play slides it along.
